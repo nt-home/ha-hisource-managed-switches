@@ -41,7 +41,7 @@ async def main() -> int:
         f"Password for {user}@{host}: "
     )
     settings = ConnectionSettings(host, 80, user, password, False, True)
-    session = aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))
+    session = aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar())
     adapter = HiSourceAdapter(HiSourceClient(session, settings))
     try:
         for attempt in (1, 2):
