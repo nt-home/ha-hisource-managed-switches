@@ -1,0 +1,288 @@
+"""Tests for infrastructure.client against the switch emulator."""
+
+from __future__ import annotations
+
+import asyncio
+import socket
+from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
+from unittest.mock import AsyncMock, MagicMock
+
+import aiohttp
+import pytest
+from aiohttp.test_utils import TestServer
+
+from custom_components.ha_hisource_smart_switches.domain.errors import (
+    CannotConnectError,
+    CertificateError,
+    InvalidAuthError,
+    MaxSessionsError,
+    ParseError,
+)
+from custom_components.ha_hisource_smart_switches.domain.models import (
+    ConnectionSettings,
+)
+from custom_components.ha_hisource_smart_switches.infrastructure import client as mod
+from custom_components.ha_hisource_smart_switches.infrastructure.client import (
+    HiSourceClient,
+)
+from custom_components.ha_hisource_smart_switches.infrastructure.parser import (
+    MAX_BODY_BYTES,
+)
+
+from .conftest import PASSWORD, SETTINGS
+from .emulator import SwitchEmulator
+
+pytestmark = pytest.mark.usefixtures("socket_enabled")
+
+Factory = Callable[..., Awaitable[tuple[HiSourceClient, SwitchEmulator]]]
+
+
+@pytest.fixture
+async def make_client() -> AsyncIterator[Factory]:
+    """Create clients bound to a fresh emulator on localhost."""
+    servers: list[TestServer] = []
+    sessions: list[aiohttp.ClientSession] = []
+
+    async def factory(
+        **settings: object,
+    ) -> tuple[HiSourceClient, SwitchEmulator]:
+        emulator = SwitchEmulator()
+        server = TestServer(emulator.make_app(), host="127.0.0.1")
+        await server.start_server()
+        servers.append(server)
+        session = aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))
+        sessions.append(session)
+        conf = replace(SETTINGS, host="127.0.0.1", port=server.port, **settings)  # type: ignore[arg-type]
+        return HiSourceClient(session, conf), emulator
+
+    yield factory
+    for session in sessions:
+        await session.close()
+    for server in servers:
+        await server.close()
+
+
+async def test_lazy_login_then_request(make_client: Factory) -> None:
+    """The first request logs in with a form POST and verifies the session."""
+    client, emu = await make_client()
+    assert emu.requests == []
+    body = await client.request("/portCur.xml")
+    assert body.startswith("1,1,1,0,1,")
+    assert emu.paths() == ["/logon.cgi", "/portCur.xml", "/portCur.xml"]
+    login = emu.calls("/logon.cgi")[0]
+    assert login.method == "POST"
+    assert login.form == {
+        "username": "admin",
+        "password": PASSWORD,
+        "logon": "Login",
+    }
+    assert login.query == {}
+    assert all(PASSWORD not in str(r.query) for r in emu.requests)
+    await client.request("/mibState.xml")
+    assert len(emu.calls("/logon.cgi")) == 1
+
+
+async def test_params_are_sent_as_query(make_client: Factory) -> None:
+    """Parameters are url encoded into the query string."""
+    client, emu = await make_client()
+    await client.request("/clear_mib_counter.cgi", {"port_bitmap": 8, "x": "a b"})
+    assert emu.calls("/clear_mib_counter.cgi")[0].query == {
+        "port_bitmap": "8",
+        "x": "a b",
+    }
+
+
+async def test_wrong_password(make_client: Factory) -> None:
+    """The stub after login means invalid credentials; nothing is cached."""
+    client, emu = await make_client(password="wrong")
+    with pytest.raises(InvalidAuthError):
+        await client.request("/portCur.xml")
+    with pytest.raises(InvalidAuthError):
+        await client.request("/portCur.xml")
+    assert len(emu.calls("/logon.cgi")) == 2
+
+
+async def test_session_limit(make_client: Factory) -> None:
+    """A login page with login_max raises MaxSessionsError."""
+    client, emu = await make_client()
+    emu.login_max = True
+    with pytest.raises(MaxSessionsError):
+        await client.request("/portCur.xml")
+    assert emu.calls("/portCur.xml") == []
+
+
+async def test_session_expiry_relogs_in_once(make_client: Factory) -> None:
+    """A mid-session stub triggers one relogin and one retry."""
+    client, emu = await make_client()
+    await client.request("/portCur.xml")
+    emu.requests.clear()
+    emu.expire_sessions()
+    body = await client.request("/mibState.xml")
+    assert body.startswith("9223372036854775808,")
+    assert emu.paths() == [
+        "/mibState.xml",
+        "/logon.cgi",
+        "/portCur.xml",
+        "/mibState.xml",
+    ]
+    assert emu.stub_count == 1
+
+
+async def test_persistent_stub_raises_invalid_auth(make_client: Factory) -> None:
+    """A stub after relogin raises InvalidAuthError and forgets the session."""
+    client, emu = await make_client()
+    emu.stub_paths = {"/mibState.xml"}
+    with pytest.raises(InvalidAuthError):
+        await client.request("/mibState.xml")
+    assert len(emu.calls("/mibState.xml")) == 2
+    assert len(emu.calls("/logon.cgi")) == 2
+    emu.stub_paths = set()
+    assert (await client.request("/mibState.xml")).startswith("9223")
+    assert len(emu.calls("/logon.cgi")) == 3
+
+
+async def test_requests_are_serialised(make_client: Factory) -> None:
+    """Concurrent callers never overlap on the wire."""
+    client, emu = await make_client()
+    results = await asyncio.gather(
+        *(client.request("/portCur.xml") for _ in range(6)),
+        *(client.request("/mibState.xml") for _ in range(6)),
+    )
+    assert len(results) == 12
+    assert emu.max_concurrent == 1
+    assert len(emu.calls("/logon.cgi")) == 1
+
+
+async def test_timeout(make_client: Factory, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A slow switch raises CannotConnectError and releases the lock."""
+    monkeypatch.setattr(mod, "REQUEST_TIMEOUT_SECONDS", 0.1)
+    client, emu = await make_client()
+    emu.delay = 0.5
+    with pytest.raises(CannotConnectError):
+        await client.request("/portCur.xml")
+    emu.delay = 0.0
+    assert (await client.request("/portCur.xml")).startswith("1")
+
+
+async def test_connection_refused(make_client: Factory) -> None:
+    """A closed port raises CannotConnectError."""
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    session = aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))
+    client = HiSourceClient(session, replace(SETTINGS, host="127.0.0.1", port=port))
+    try:
+        with pytest.raises(CannotConnectError):
+            await client.request("/portCur.xml")
+    finally:
+        await session.close()
+
+
+async def test_certificate_error_is_mapped() -> None:
+    """TLS verification failures raise CertificateError."""
+    cert_error = aiohttp.ClientConnectorCertificateError.__new__(
+        aiohttp.ClientConnectorCertificateError
+    )
+    session = MagicMock()
+    session.get = AsyncMock(side_effect=cert_error)
+    session.post = AsyncMock(side_effect=cert_error)
+    client = HiSourceClient(session, replace(SETTINGS, ssl=True))
+    with pytest.raises(CertificateError):
+        await client.request("/portCur.xml")
+
+
+@pytest.mark.parametrize("fault", [OSError("boom"), TimeoutError()])
+async def test_other_transport_errors_are_mapped(fault: Exception) -> None:
+    """OS and timeout errors raise CannotConnectError."""
+    session = MagicMock()
+    session.post = AsyncMock(side_effect=fault)
+    client = HiSourceClient(session, SETTINGS)
+    with pytest.raises(CannotConnectError):
+        await client.request("/portCur.xml")
+
+
+@pytest.mark.parametrize(
+    ("ssl", "host", "expected"),
+    [
+        (False, "192.0.2.1", "http://192.0.2.1:8080"),
+        (True, "switch.example", "https://switch.example:8080"),
+        (False, "2001:db8::1", "http://[2001:db8::1]:8080"),
+    ],
+)
+def test_base_url(ssl: bool, host: str, expected: str) -> None:
+    """The base URL carries scheme, bracketed IPv6 and port."""
+    settings = ConnectionSettings(host, 8080, "u", "p", ssl, True)
+    assert HiSourceClient(MagicMock(), settings)._base == expected  # noqa: SLF001
+
+
+async def test_oversized_body_fails_closed(make_client: Factory) -> None:
+    """A body beyond the limit raises ParseError after reading only the cap."""
+    client, emu = await make_client()
+    emu.overrides["/mibState.xml"] = b"1," * (MAX_BODY_BYTES)
+    with pytest.raises(ParseError, match="oversized"):
+        await client.request("/mibState.xml")
+
+
+async def test_non_utf8_body_is_decoded_lossily(make_client: Factory) -> None:
+    """Invalid bytes never raise; they become replacement characters."""
+    client, emu = await make_client()
+    emu.overrides["/mibState.xml"] = b"\xff\xfe1,2,"
+    assert (await client.request("/mibState.xml")).endswith("1,2,")
+
+
+async def test_redirect_is_treated_as_the_login_stub(make_client: Factory) -> None:
+    """A 3xx answer is never followed; it counts as not logged in (one relogin)."""
+    client, emu = await make_client()
+    await client.request("/portCur.xml")
+    emu.redirect_paths = {"/mibState.xml"}
+    with pytest.raises(InvalidAuthError):
+        await client.request("/mibState.xml")
+    assert len(emu.calls("/mibState.xml")) == 2
+
+
+async def test_close_logs_out(make_client: Factory) -> None:
+    """Close sends logout once when logged in and closes the session."""
+    client, emu = await make_client()
+    await client.request("/portCur.xml")
+    await client.close()
+    assert len(emu.calls("/logout.cgi")) == 1
+    assert emu.sessions == set()
+    assert client._session.closed  # noqa: SLF001
+
+
+async def test_close_without_login_skips_logout(make_client: Factory) -> None:
+    """No session slot to release means no logout request."""
+    client, emu = await make_client()
+    await client.close()
+    assert emu.requests == []
+    assert client._session.closed  # noqa: SLF001
+
+
+async def test_close_survives_unreachable_switch(make_client: Factory) -> None:
+    """A failing logout is swallowed and the session is still closed."""
+    client, _ = await make_client()
+    await client.request("/portCur.xml")
+    client._session.get = AsyncMock(side_effect=aiohttp.ClientError)  # type: ignore[method-assign]  # noqa: SLF001
+    await client.close()
+    assert client._logged_in is False  # noqa: SLF001
+
+
+async def test_forget_session_forces_relogin(make_client: Factory) -> None:
+    """After forget_session the next request logs in without a stub round trip."""
+    client, emu = await make_client()
+    await client.request("/portCur.xml")
+    client.forget_session()
+    await client.request("/portCur.xml")
+    assert len(emu.calls("/logon.cgi")) == 2
+    assert emu.stub_count == 0
+
+
+async def test_close_detaches_a_shared_session(make_client: Factory) -> None:
+    """Sessions owned by Home Assistant are detached, never closed."""
+    client, _emu = await make_client()
+    client._detach_on_close = True  # noqa: SLF001
+    session = client._session  # noqa: SLF001
+    await client.request("/portCur.xml")
+    await client.close()
+    assert session.closed

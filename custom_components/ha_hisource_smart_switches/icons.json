@@ -1,0 +1,61 @@
+{
+  "entity": {
+    "switch": {
+      "port_enabled": {
+        "default": "mdi:ethernet"
+      }
+    },
+    "binary_sensor": {
+      "port_link": {
+        "default": "mdi:ethernet-cable"
+      }
+    },
+    "sensor": {
+      "port_speed": {
+        "default": "mdi:speedometer"
+      },
+      "port_duplex": {
+        "default": "mdi:swap-horizontal"
+      },
+      "port_flow_control": {
+        "default": "mdi:water-pump"
+      },
+      "port_tx_bytes": {
+        "default": "mdi:upload-network"
+      },
+      "port_rx_bytes": {
+        "default": "mdi:download-network"
+      },
+      "port_tx_packets": {
+        "default": "mdi:upload"
+      },
+      "port_rx_packets": {
+        "default": "mdi:download"
+      },
+      "connection_state": {
+        "default": "mdi:lan-connect"
+      }
+    },
+    "button": {
+      "clear_counters": {
+        "default": "mdi:counter"
+      }
+    },
+    "event": {
+      "port_event": {
+        "default": "mdi:ethernet"
+      },
+      "device_event": {
+        "default": "mdi:router-network"
+      }
+    }
+  },
+  "services": {
+    "refresh_now": {
+      "service": "mdi:refresh"
+    },
+    "rotate_secret_key": {
+      "service": "mdi:key-change"
+    }
+  }
+}

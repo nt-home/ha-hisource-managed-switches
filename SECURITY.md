@@ -1,0 +1,37 @@
+# Security policy
+
+## Reporting a vulnerability
+
+Report vulnerabilities privately through the repository's **Security > Report a
+vulnerability** form (GitHub private vulnerability reporting). Do not open a public
+issue. Reports are triaged within 2 working days.
+
+## Fix timelines
+
+| Severity | Fix target |
+| -------- | ---------- |
+| Critical | 7 days     |
+| High     | 30 days    |
+| Medium   | 90 days    |
+
+Every fix ships with a regression test and is described in the release notes.
+
+## Supported versions
+
+Only the latest release receives security fixes.
+
+## Known device limitations
+
+The HiSource S21-5G serves its web interface over plain HTTP, sends the login in a
+form body, changes state through unauthenticated `GET` requests and uses a
+script-readable session cookie. Place the switch on an isolated management network.
+The integration encrypts stored connection details, but the key store lives on the same
+host, so the vault protects data at rest (backups, exports) and not against an attacker
+who controls the Home Assistant host.
+
+## Exceptions
+
+| Identifier | Control                 | Reason                                                                   | Compensating control                                                                                             | Owner    | Expiry date |
+| ---------- | ----------------------- | ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | -------- | ----------- |
+| EXC-01     | SR-009 memory wiping    | Python cannot reliably wipe secrets from memory                          | Decrypt once at setup, delete the local reference                                                                | @nt-home | 2027-12-01  |
+| EXC-02     | SR-002 TLS 1.3 baseline | The S21-5G serves HTTP only; HTTPS is untested on hardware (decision A5) | Optional HTTPS with certificate verification on by default, TLS 1.2 floor, repair issue when verification is off | @nt-home | 2027-12-01  |

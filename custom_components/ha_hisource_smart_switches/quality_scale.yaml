@@ -1,0 +1,167 @@
+rules:
+  # Bronze
+  action-setup:
+    status: done
+    comment: services registered in async_setup
+  appropriate-polling:
+    status: done
+    comment: 30 s default, 10-600 s option
+  brands:
+    status: done
+    comment: brand/icon.png
+  common-modules:
+    status: done
+    comment: coordinator.py and entity.py
+  config-flow:
+    status: done
+    comment: config_flow.py
+  config-flow-test-coverage:
+    status: done
+    comment: tests/test_config_flow.py
+  dependency-transparency:
+    status: done
+    comment: no external requirements; aiohttp and cryptography ship with Home Assistant
+  docs-actions:
+    status: done
+    comment: README
+  docs-conditions:
+    status: exempt
+    comment: no conditions are provided
+  docs-high-level-description:
+    status: done
+    comment: README
+  docs-installation-instructions:
+    status: done
+    comment: README
+  docs-removal-instructions:
+    status: done
+    comment: README
+  docs-triggers:
+    status: exempt
+    comment: no triggers are provided
+  entity-event-setup:
+    status: exempt
+    comment: event listeners are removed with the entity
+  entity-unique-id:
+    status: done
+    comment: <mac>_port<N>_<key>
+  has-entity-name:
+    status: done
+    comment: entity.py
+  runtime-data:
+    status: done
+    comment: ConfigEntry.runtime_data
+  test-before-configure:
+    status: done
+    comment: onboarding probe
+  test-before-setup:
+    status: done
+    comment: identity check in async_setup_entry
+  unique-config-entry:
+    status: done
+    comment: MAC address is the unique id
+  # Silver
+  action-exceptions:
+    status: done
+    comment: translated errors
+  config-entry-unloading:
+    status: done
+    comment: unload closes the session
+  docs-configuration-parameters:
+    status: done
+    comment: README
+  docs-installation-parameters:
+    status: done
+    comment: README
+  entity-unavailable:
+    status: done
+    comment: CoordinatorEntity
+  integration-owner:
+    status: done
+    comment: manifest codeowners
+  log-when-unavailable:
+    status: done
+    comment: coordinator logs once
+  parallel-updates:
+    status: done
+    comment: set per platform
+  reauthentication-flow:
+    status: done
+    comment: config_flow.py
+  test-coverage:
+    status: done
+    comment: 95 percent gate in CI
+  # Gold
+  devices:
+    status: done
+    comment: one device per switch
+  diagnostics:
+    status: done
+    comment: diagnostics.py
+  discovery:
+    status: exempt
+    comment: the switch cannot be discovered
+  discovery-update-info:
+    status: exempt
+    comment: no discovery
+  docs-data-update:
+    status: done
+    comment: README
+  docs-examples:
+    status: exempt
+    comment: documented in README
+  docs-known-limitations:
+    status: done
+    comment: README
+  docs-supported-devices:
+    status: done
+    comment: README
+  docs-supported-functions:
+    status: done
+    comment: README
+  docs-troubleshooting:
+    status: done
+    comment: README
+  docs-use-cases:
+    status: exempt
+    comment: documented in README
+  dynamic-devices:
+    status: exempt
+    comment: the port count is fixed per switch
+  entity-category:
+    status: done
+    comment: diagnostic and config categories
+  entity-device-class:
+    status: done
+    comment: set where a class exists
+  entity-disabled-by-default:
+    status: done
+    comment: noisy entities disabled
+  entity-translations:
+    status: done
+    comment: strings.json
+  exception-translations:
+    status: done
+    comment: strings.json exceptions
+  icon-translations:
+    status: done
+    comment: icons.json
+  reconfiguration-flow:
+    status: done
+    comment: config_flow.py
+  repair-issues:
+    status: done
+    comment: certificate verification issue
+  stale-devices:
+    status: exempt
+    comment: one device per entry
+  # Platinum
+  async-dependency:
+    status: exempt
+    comment: the client is built on aiohttp inside the integration
+  inject-websession:
+    status: exempt
+    comment: a dedicated session per switch is required for the cookie jar
+  strict-typing:
+    status: done
+    comment: mypy strict in CI

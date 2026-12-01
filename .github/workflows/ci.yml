@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    name: Lint, types and tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: requirements_test.txt
+      - name: Install
+        run: pip install -r requirements_test.txt
+      - name: Ruff lint
+        run: ruff check .
+      - name: Ruff format
+        run: ruff format --check .
+      - name: Type check
+        run: mypy custom_components
+      - name: Pylint
+        run: pylint custom_components
+      - name: Tests with coverage
+        run: pytest --cov-fail-under=95
+      - name: Layer coverage
+        run: coverage report --include="*/domain/*,*/application/*" --fail-under=90
+      - name: Config flow and diagnostics coverage
+        run: coverage report --include="*/config_flow.py,*/diagnostics.py" --fail-under=100
+      - name: Security suite
+        run: pytest -m security --no-cov
+      - name: Performance and soak suite
+        run: pytest -m "perf or soak" --no-cov
+      - name: Advisory scan of the environment
+        run: pip-audit
+      - name: Advisory scan of the runtime requirements
+        run: |
+          python3 -c "import json;print('\n'.join(json.load(open('custom_components/ha_hisource_smart_switches/manifest.json'))['requirements']))" > runtime-requirements.txt
+          if [ -s runtime-requirements.txt ]; then pip-audit -r runtime-requirements.txt; fi

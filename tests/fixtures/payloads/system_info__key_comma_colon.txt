@@ -1,0 +1,1 @@
+var data_info = {macStr:'a,b:c',firmwareStr:'V1'};

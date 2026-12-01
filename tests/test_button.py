@@ -1,0 +1,136 @@
+"""Maintenance buttons."""
+
+from __future__ import annotations
+
+from unittest.mock import MagicMock
+
+import pytest
+from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN
+from homeassistant.components.button import SERVICE_PRESS
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import ATTR_ENTITY_ID, EntityCategory
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import HomeAssistantError, Unauthorized
+from homeassistant.helpers import entity_registry as er
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.ha_hisource_smart_switches.domain.errors import (
+    CannotConnectError,
+)
+
+from .conftest import MAC
+
+REBOOT = "button.lab_switch_reboot"
+CLEAR = "button.lab_switch_clear_counters"
+
+
+@pytest.fixture
+async def loaded(
+    hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
+) -> MockConfigEntry:
+    """Set up the entry and enable both buttons."""
+    mock_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    for entity_id in (REBOOT, CLEAR):
+        registry.async_update_entity(entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    assert mock_entry.state is ConfigEntryState.LOADED
+    return mock_entry
+
+
+async def _press(
+    hass: HomeAssistant, entity: str, context: Context | None = None
+) -> None:
+    await hass.services.async_call(
+        BUTTON_DOMAIN,
+        SERVICE_PRESS,
+        {ATTR_ENTITY_ID: entity},
+        blocking=True,
+        context=context,
+    )
+
+
+async def test_disabled_by_default(
+    hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
+) -> None:
+    """Reboot and clear counters are registered disabled."""
+    mock_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    for entity_id, key in ((REBOOT, "reboot"), (CLEAR, "clear_counters")):
+        entry = registry.async_get(entity_id)
+        assert entry is not None
+        assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        assert entry.unique_id == f"{MAC}_{key}"
+        assert entry.entity_category is EntityCategory.CONFIG
+        assert hass.states.get(entity_id) is None
+
+
+async def test_reboot_pressed_once(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """Pressing reboot calls the adapter once and marks entities unavailable."""
+    await _press(hass, REBOOT)
+    fake_port.async_reboot.assert_awaited_once()
+    state = hass.states.get("switch.lab_switch_port_1_enabled")
+    assert state is not None
+    assert state.state == "unavailable"
+
+
+async def test_clear_counters(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """Clear counters is sent once for all ports."""
+    await _press(hass, CLEAR)
+    fake_port.async_clear_counters.assert_awaited_once_with([1, 2, 3, 4, 5])
+
+
+@pytest.mark.parametrize("entity", [REBOOT, CLEAR])
+async def test_read_only_user_refused(
+    hass: HomeAssistant,
+    loaded: MockConfigEntry,
+    fake_port: MagicMock,
+    hass_read_only_user: object,
+    entity: str,
+) -> None:
+    """Only administrators can press a maintenance button."""
+    context = Context(user_id=hass_read_only_user.id)  # type: ignore[attr-defined]
+    with pytest.raises(Unauthorized):
+        await _press(hass, entity, context)
+    fake_port.async_reboot.assert_not_awaited()
+    fake_port.async_clear_counters.assert_not_awaited()
+
+
+async def test_admin_user_allowed(
+    hass: HomeAssistant,
+    loaded: MockConfigEntry,
+    fake_port: MagicMock,
+    hass_admin_user: object,
+) -> None:
+    """Administrators can press a maintenance button."""
+    context = Context(user_id=hass_admin_user.id)  # type: ignore[attr-defined]
+    await _press(hass, CLEAR, context)
+    fake_port.async_clear_counters.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("entity", "method"),
+    [(REBOOT, "async_reboot"), (CLEAR, "async_clear_counters")],
+)
+async def test_errors_translated_and_not_retried(
+    hass: HomeAssistant,
+    loaded: MockConfigEntry,
+    fake_port: MagicMock,
+    entity: str,
+    method: str,
+) -> None:
+    """A device error becomes command_failed and the call is made once."""
+    getattr(fake_port, method).side_effect = CannotConnectError
+    with pytest.raises(HomeAssistantError) as caught:
+        await _press(hass, entity)
+    assert caught.value.translation_key == "command_failed"
+    assert getattr(fake_port, method).await_count == 1

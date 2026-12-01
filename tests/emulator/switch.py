@@ -1,0 +1,218 @@
+"""aiohttp application that behaves like the web UI of an S21-5G switch."""
+
+from __future__ import annotations
+
+import asyncio
+import secrets
+from dataclasses import dataclass, field
+
+from aiohttp import web
+
+_PAD = "<!--" + "." * 200 + "-->"
+STUB_BODY = (
+    '<html><head><script>window.location.href="/index.html";</script></head>'
+    "<body></body>" + _PAD
+)
+STUB_BODY = STUB_BODY.ljust(322, " ")[:322]
+assert len(STUB_BODY) == 322  # noqa: S101
+assert "index.html" in STUB_BODY  # noqa: S101
+
+PROTECTED_PATHS = (
+    "/sys_SystemInfoRpm.html",
+    "/sys_portsetting.html",
+    "/portCur.xml",
+    "/mibState.xml",
+    "/port_setting.cgi",
+    "/clear_mib_counter.cgi",
+    "/reboot.cgi",
+    "/logout.cgi",
+)
+
+
+@dataclass
+class RecordedRequest:
+    """One request seen by the emulator."""
+
+    method: str
+    path: str
+    query: dict[str, str]
+    form: dict[str, str]
+    cookie: str | None
+    stubbed: bool = False
+
+
+@dataclass
+class SwitchEmulator:
+    """Mutable state and fault switches of the emulated switch."""
+
+    username: str = "admin"
+    password: str = "example-pass"  # noqa: S105
+    state: list[int] = field(default_factory=lambda: [1, 1, 1, 0, 1])
+    link: list[int] = field(default_factory=lambda: [1, 1, 1, 0, 1])
+    speed: list[int] = field(default_factory=lambda: [3, 3, 2, 1, 3])
+    duplex: list[int] = field(default_factory=lambda: [1, 1, 1, 0, 1])
+    flow: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
+    trunk: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
+    tx_bytes: list[int] = field(default_factory=lambda: [2**63, 20, 300, 0, 2**64 - 1])
+    # Fault injection.
+    delay: float = 0.0
+    login_max: bool = False
+    stub_paths: set[str] = field(default_factory=set)
+    redirect_paths: set[str] = field(default_factory=set)
+    overrides: dict[str, str | bytes] = field(default_factory=dict)
+    # Observations.
+    requests: list[RecordedRequest] = field(default_factory=list)
+    sessions: set[str] = field(default_factory=set)
+    max_concurrent: int = 0
+    _in_flight: int = 0
+
+    # ----------------------------------------------------------------- helpers
+    def paths(self) -> list[str]:
+        """Return the paths requested so far, in order."""
+        return [request.path for request in self.requests]
+
+    def calls(self, path: str) -> list[RecordedRequest]:
+        """Return the recorded requests for one path."""
+        return [request for request in self.requests if request.path == path]
+
+    def expire_sessions(self) -> None:
+        """Forget every session, as after a switch reboot or timeout."""
+        self.sessions.clear()
+
+    @property
+    def stub_count(self) -> int:
+        """Number of requests that were answered with the redirect stub."""
+        return sum(request.stubbed for request in self.requests)
+
+    # ------------------------------------------------------------- page bodies
+    def _array(self, values: list[int]) -> str:
+        return "[" + ",".join(str(v) for v in values) + "]"
+
+    def system_info(self) -> str:
+        """Return the System Info page."""
+        return (
+            "<html><script>\n"
+            "var data_info = {sysnameStr:'Lab switch',macStr:'AA-BB-CC-DD-EE-FF',"
+            "snStr:'SN0001',ipStr:'192.0.2.21',netmaskStr:'255.255.255.0',"
+            "gatewayStr:'192.0.2.1',dnsStr:'192.0.2.1',"
+            "firmwareStr:'V2.0.1_20250416',hardwareStr:'AN8855'};\n"
+            "</script></html>"
+        )
+
+    def port_settings(self) -> str:
+        """Return the Port Settings page (also the write response)."""
+        count = len(self.state)
+        return (
+            "<html><script>\n"
+            f"var all_info = {{state:{self._array(self.state)},"
+            f"spd_cfg:{self._array([0] * count)},"
+            f"mode_cfg:{self._array([2] * count)},"
+            f"fc_cfg:{self._array(self.flow)},"
+            f"ability:{self._array([31] * count)},"
+            f"trunk_info:{self._array(self.trunk)}}};\n"
+            "</script></html>"
+        )
+
+    def port_status(self) -> str:
+        """Return portCur.xml."""
+        rows = (self.link, self.speed, self.duplex, self.flow)
+        return "".join("".join(f"{v}," for v in row) + "&" for row in rows)
+
+    def counters(self) -> str:
+        """Return mibState.xml."""
+        count = len(self.state)
+        rows = (
+            self.tx_bytes,
+            [200 * (i + 1) for i in range(count)],
+            [i + 1 for i in range(count)],
+            [i + 2 for i in range(count)],
+        )
+        return ";".join("".join(f"{v}," for v in row) for row in rows)
+
+    # ---------------------------------------------------------------- handlers
+    async def _login(self, request: web.Request) -> web.Response:
+        form = {k: str(v) for k, v in (await request.post()).items()}
+        self._record(request, form)
+        if self.login_max:
+            return web.Response(text="<html><script>login_max();</script></html>")
+        response = web.Response(text="<html>login</html>")
+        if form.get("username") == self.username and (
+            form.get("password") == self.password
+        ):
+            token = secrets.token_hex(16)
+            self.sessions.add(token)
+            response.set_cookie("Cookies", token)
+        return response
+
+    def _record(
+        self, request: web.Request, form: dict[str, str] | None = None
+    ) -> RecordedRequest:
+        recorded = RecordedRequest(
+            method=request.method,
+            path=request.path,
+            query=dict(request.query),
+            form=form or {},
+            cookie=request.cookies.get("Cookies"),
+        )
+        self.requests.append(recorded)
+        return recorded
+
+    async def _protected(self, request: web.Request) -> web.Response:
+        recorded = self._record(request)
+        self._in_flight += 1
+        self.max_concurrent = max(self.max_concurrent, self._in_flight)
+        try:
+            await asyncio.sleep(self.delay or 0.002)
+            path = request.path
+            if recorded.cookie not in self.sessions or path in self.stub_paths:
+                recorded.stubbed = True
+                return web.Response(text=STUB_BODY)
+            if path in self.redirect_paths:
+                raise web.HTTPFound("/index.html")
+            if path in self.overrides:
+                body = self.overrides[path]
+                if isinstance(body, bytes):
+                    return web.Response(body=body)
+                return web.Response(text=body)
+            return web.Response(text=self._dispatch(request))
+        finally:
+            self._in_flight -= 1
+
+    def _dispatch(self, request: web.Request) -> str:
+        path = request.path
+        if path == "/sys_SystemInfoRpm.html":
+            return self.system_info()
+        if path == "/sys_portsetting.html":
+            return self.port_settings()
+        if path == "/portCur.xml":
+            return self.port_status()
+        if path == "/mibState.xml":
+            return self.counters()
+        if path == "/port_setting.cgi":
+            return self._write(request)
+        if path == "/clear_mib_counter.cgi":
+            return "0,0,0,0,0,;0,0,0,0,0,;0,0,0,0,0,;0,0,0,0,0,"
+        if path == "/reboot.cgi":
+            self.sessions.clear()
+            return "<html>rebooting</html>"
+        self.sessions.discard(request.cookies.get("Cookies", ""))
+        return "<html>bye</html>"
+
+    def _write(self, request: web.Request) -> str:
+        query = request.query
+        mask = int(query["port_bit"])
+        for index in range(len(self.state)):
+            if mask & (1 << index):
+                if "state" in query:
+                    self.state[index] = int(query["state"])
+                if "flowcontrol" in query:
+                    self.flow[index] = int(query["flowcontrol"])
+        return self.port_settings()
+
+    def make_app(self) -> web.Application:
+        """Build the aiohttp application."""
+        app = web.Application()
+        app.router.add_post("/logon.cgi", self._login)
+        for path in PROTECTED_PATHS:
+            app.router.add_get(path, self._protected)
+        return app

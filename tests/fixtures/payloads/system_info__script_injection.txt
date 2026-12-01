@@ -1,0 +1,1 @@
+var data_info = {macStr:'<script>alert(1)</script>',firmwareStr:'V1'};

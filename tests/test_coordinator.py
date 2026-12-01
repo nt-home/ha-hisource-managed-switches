@@ -1,0 +1,477 @@
+"""Coordinator behaviour: refresh, backoff, events, coalescing, maintenance."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import timedelta
+from typing import Any
+from unittest.mock import MagicMock, patch
+
+import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.update_coordinator import UpdateFailed
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.ha_hisource_smart_switches.const import (
+    BACKOFF_BASE_SECONDS,
+    DEFAULT_SCAN_INTERVAL,
+    DOMAIN,
+    MAX_BACKOFF_SECONDS,
+    OPT_PROTECTED_PORTS,
+    OPT_SCAN_INTERVAL,
+)
+from custom_components.ha_hisource_smart_switches.coordinator import (
+    HiSourceCoordinator,
+)
+from custom_components.ha_hisource_smart_switches.domain.errors import (
+    CannotConnectError,
+    CertificateError,
+    InvalidAuthError,
+    MaxSessionsError,
+    ParseError,
+    ProtectedPortError,
+)
+
+from .conftest import make_snapshot
+
+AUDIT = "custom_components.ha_hisource_smart_switches.audit"
+Events = list[tuple[int, str, dict[str, Any]]]
+
+
+async def _setup(
+    hass: HomeAssistant,
+    entry: MockConfigEntry,
+    options: dict[str, Any] | None = None,
+) -> HiSourceCoordinator:
+    entry.add_to_hass(hass)
+    if options:
+        hass.config_entries.async_update_entry(entry, options=options)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    assert entry.state is ConfigEntryState.LOADED
+    return entry.runtime_data  # type: ignore[no-any-return]
+
+
+@pytest.fixture
+async def coordinator(
+    hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
+) -> HiSourceCoordinator:
+    """A loaded coordinator with the default options."""
+    return await _setup(hass, mock_entry)
+
+
+@pytest.fixture
+def events(coordinator: HiSourceCoordinator) -> Events:
+    """Collect the events emitted by the coordinator."""
+    received: Events = []
+    coordinator.async_add_event_listener(
+        lambda port, kind, data: received.append((port, kind, data))
+    )
+    return received
+
+
+def _kinds(events: Events) -> list[tuple[int, str]]:
+    return [(port, kind) for port, kind, _ in events]
+
+
+async def test_success_refresh(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A successful refresh stores the snapshot and timing."""
+    fake_port.async_fetch.return_value = make_snapshot(link=(0, 0, 0, 0, 0))
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+    assert coordinator.data.port(1).link_up is False  # type: ignore[union-attr]
+    assert coordinator.last_refresh_seconds is not None
+    assert coordinator.connection_state == "online"
+    assert coordinator.consecutive_failures == 0
+
+
+async def test_default_and_custom_interval(
+    hass: HomeAssistant,
+    mock_adapter: MagicMock,
+    mock_entry: MockConfigEntry,
+) -> None:
+    """The interval comes from the options, defaulting to 30 seconds."""
+    coordinator = await _setup(hass, mock_entry, {OPT_SCAN_INTERVAL: 45})
+    assert coordinator.update_interval == timedelta(seconds=45)
+    assert DEFAULT_SCAN_INTERVAL == 30
+
+
+async def test_default_interval(coordinator: HiSourceCoordinator) -> None:
+    """Without options the default interval applies."""
+    assert coordinator.update_interval == timedelta(seconds=DEFAULT_SCAN_INTERVAL)
+
+
+async def test_failure_is_unavailable_not_off(
+    hass: HomeAssistant, coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A failed refresh marks entities unavailable and never off."""
+    fake_port.async_fetch.side_effect = CannotConnectError
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert not coordinator.last_update_success
+    assert coordinator.connection_state == "degraded"
+    assert hass.states.get("switch.lab_switch_port_1_enabled").state == "unavailable"  # type: ignore[union-attr]
+    link = hass.states.get("binary_sensor.lab_switch_port_1_link")
+    assert link is not None
+    assert link.state == "unavailable"
+    assert hass.states.get("sensor.lab_switch_connection").state == "degraded"  # type: ignore[union-attr]
+
+
+@pytest.mark.parametrize(
+    ("error", "key"),
+    [
+        (CannotConnectError, "cannot_connect"),
+        (ParseError, "cannot_connect"),
+        (CertificateError, "certificate_error"),
+        (MaxSessionsError, "max_sessions"),
+    ],
+)
+async def test_failure_translation_keys(
+    coordinator: HiSourceCoordinator,
+    fake_port: MagicMock,
+    error: type[Exception],
+    key: str,
+) -> None:
+    """Device errors become translated UpdateFailed errors."""
+    fake_port.async_fetch.side_effect = error
+    with pytest.raises(UpdateFailed) as caught:
+        await coordinator._async_update_data()  # noqa: SLF001
+    assert caught.value.translation_key == key
+    assert caught.value.translation_domain == DOMAIN
+
+
+async def test_backoff_exponential_capped_and_reset(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """Back-off grows 10, 20, 40 ... seconds with jitter, caps and resets."""
+    fake_port.async_fetch.side_effect = CannotConnectError
+    seen: list[float] = []
+    for _ in range(8):
+        await coordinator.async_refresh()
+        interval = coordinator.update_interval
+        assert interval is not None
+        seen.append(interval.total_seconds())
+    for index, value in enumerate(seen):
+        base = min(BACKOFF_BASE_SECONDS * 2**index, MAX_BACKOFF_SECONDS)
+        assert max(base, 30) <= value <= max(base * 1.1, 30) + 0.001
+    assert seen[-1] >= MAX_BACKOFF_SECONDS
+    assert seen[-1] <= MAX_BACKOFF_SECONDS * 1.1
+    assert seen[3] > seen[1]
+    fake_port.async_fetch.side_effect = None
+    await coordinator.async_refresh()
+    assert coordinator.update_interval == timedelta(seconds=DEFAULT_SCAN_INTERVAL)
+    assert coordinator.consecutive_failures == 0
+    assert coordinator.last_error_class is None
+
+
+async def test_backoff_jitter_bounds(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """Jitter adds between 0 and 10 percent on top of the back-off."""
+    fake_port.async_fetch.side_effect = CannotConnectError
+    coordinator.consecutive_failures = 5  # next failure is the sixth: 320 -> cap 300
+    with patch(
+        "custom_components.ha_hisource_smart_switches.coordinator.random.uniform",
+        return_value=30.0,
+    ) as uniform:
+        await coordinator.async_refresh()
+    uniform.assert_called_once_with(0, 30.0)
+    assert coordinator.update_interval == timedelta(seconds=330)
+
+
+async def test_single_warning_at_three_failures(
+    coordinator: HiSourceCoordinator,
+    fake_port: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The integration logs one warning when the third failure occurs."""
+    fake_port.async_fetch.side_effect = CannotConnectError
+    caplog.set_level(logging.WARNING)
+    for _ in range(6):
+        await coordinator.async_refresh()
+    warnings = [
+        r
+        for r in caplog.records
+        if r.name.startswith("custom_components.ha_hisource_smart_switches")
+        and "consecutive" in r.getMessage()
+    ]
+    assert len(warnings) == 1
+    assert coordinator.connection_state == "offline"
+    assert coordinator.last_error_class == "CannotConnectError"
+
+
+async def test_unreachable_then_recovered_events(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock, events: Events
+) -> None:
+    """The device events mark the outage once and the recovery once."""
+    fake_port.async_fetch.side_effect = CannotConnectError
+    for _ in range(5):
+        await coordinator.async_refresh()
+    assert _kinds(events) == [(0, "device_unreachable")]
+    fake_port.async_fetch.side_effect = None
+    await coordinator.async_refresh()
+    assert _kinds(events)[-1] == (0, "device_recovered")
+
+
+async def test_auth_failure(
+    hass: HomeAssistant,
+    coordinator: HiSourceCoordinator,
+    fake_port: MagicMock,
+    events: Events,
+    caplog: pytest.LogCaptureFixture,
+    mock_entry: MockConfigEntry,
+) -> None:
+    """Authentication errors start reauth, emit an event and are audited."""
+    caplog.set_level(logging.INFO, logger=AUDIT)
+    fake_port.async_fetch.side_effect = InvalidAuthError
+    with pytest.raises(ConfigEntryAuthFailed) as caught:
+        await coordinator._async_update_data()  # noqa: SLF001
+    assert caught.value.translation_key == "invalid_auth"
+    assert (0, "authentication_failed") in _kinds(events)
+    assert "audit event=authentication outcome=failure" in caplog.text
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert any(flow["context"]["source"] == "reauth" for flow in flows)
+    assert mock_entry.state is ConfigEntryState.LOADED
+
+
+async def test_no_events_on_first_refresh(
+    hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
+) -> None:
+    """The first refresh never emits events."""
+    mock_entry.add_to_hass(hass)
+    received: Events = []
+    original = HiSourceCoordinator._emit  # noqa: SLF001
+
+    def spy(self: HiSourceCoordinator, *args: Any) -> None:
+        received.append((args[0], args[1], {}))
+        original(self, *args)
+
+    with patch.object(HiSourceCoordinator, "_emit", spy):
+        assert await hass.config_entries.async_setup(mock_entry.entry_id)
+        await hass.async_block_till_done()
+    assert received == []
+
+
+@pytest.mark.parametrize(
+    ("link", "admin", "expected"),
+    [
+        ((1, 1, 1, 1, 1), (1, 1, 1, 0, 1), [(4, "link_up")]),
+        ((0, 1, 1, 0, 1), (1, 1, 1, 0, 1), [(1, "link_down")]),
+        ((1, 1, 1, 0, 1), (1, 1, 1, 1, 1), [(4, "port_enabled")]),
+        ((1, 1, 1, 0, 1), (1, 0, 1, 0, 1), [(2, "port_disabled")]),
+    ],
+)
+async def test_events_on_change(
+    coordinator: HiSourceCoordinator,
+    fake_port: MagicMock,
+    events: Events,
+    link: tuple[int, ...],
+    admin: tuple[int, ...],
+    expected: list[tuple[int, str]],
+) -> None:
+    """Link and admin changes emit one event each, and carry no secrets."""
+    fake_port.async_fetch.return_value = make_snapshot(link=link, admin=admin)
+    await coordinator.async_refresh()
+    assert _kinds(events) == expected
+    data = events[0][2]
+    assert set(data) == {"port", "previous", "new", "timestamp"}
+    assert "192.0.2.21" not in repr(data)
+
+
+async def test_no_events_without_change(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock, events: Events
+) -> None:
+    """An identical snapshot emits nothing."""
+    await coordinator.async_refresh()
+    await coordinator.async_refresh()
+    assert events == []
+
+
+async def test_listener_removal(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A removed listener is no longer called, and removing twice is safe."""
+    received: list[str] = []
+    remove = coordinator.async_add_event_listener(
+        lambda _p, kind, _d: received.append(kind)
+    )
+    fake_port.async_fetch.return_value = make_snapshot(link=(0, 0, 0, 0, 0))
+    await coordinator.async_refresh()
+    assert received
+    count = len(received)
+    remove()
+    remove()
+    fake_port.async_fetch.return_value = make_snapshot()
+    await coordinator.async_refresh()
+    assert len(received) == count
+
+
+async def test_coalescing_one_call_per_value(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """Simultaneous toggles produce one adapter call per value."""
+    fake_port.async_set_ports_enabled.return_value = (False, True, True, True, False)
+    await asyncio.gather(
+        coordinator.async_set_port_enabled(1, enabled=False),
+        coordinator.async_set_port_enabled(5, enabled=False),
+        coordinator.async_set_port_enabled(2, enabled=True),
+        coordinator.async_set_port_enabled(4, enabled=True),
+    )
+    calls = fake_port.async_set_ports_enabled.await_args_list
+    assert len(calls) == 2
+    assert calls[0].args == ([2, 4],)
+    assert calls[0].kwargs == {"enabled": True}
+    assert calls[1].args == ([1, 5],)
+    assert calls[1].kwargs == {"enabled": False}
+
+
+async def test_snapshot_patched_from_confirmed_state(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock, events: Events
+) -> None:
+    """The confirmed state replaces the admin flags without a new fetch."""
+    fetches = fake_port.async_fetch.await_count
+    fake_port.async_set_ports_enabled.return_value = (False, True, True, True, True)
+    await coordinator.async_set_port_enabled(1, enabled=False)
+    assert coordinator.data.port(1).admin_enabled is False  # type: ignore[union-attr]
+    assert coordinator.data.port(4).admin_enabled is True  # type: ignore[union-attr]
+    assert fake_port.async_fetch.await_count == fetches
+    assert (1, "port_disabled") in _kinds(events)
+    assert (4, "port_enabled") in _kinds(events)
+
+
+async def test_protected_port_refuses_disable(
+    hass: HomeAssistant,
+    mock_adapter: MagicMock,
+    mock_entry: MockConfigEntry,
+) -> None:
+    """Protected ports cannot be disabled but can be enabled."""
+    coordinator = await _setup(hass, mock_entry, {OPT_PROTECTED_PORTS: ["5"]})
+    assert coordinator.protected_ports == frozenset({5})
+    with pytest.raises(ProtectedPortError):
+        await coordinator.async_set_port_enabled(5, enabled=False)
+    mock_adapter.async_set_ports_enabled.assert_not_awaited()
+    await coordinator.async_set_port_enabled(5, enabled=True)
+    mock_adapter.async_set_ports_enabled.assert_awaited_once()
+
+
+async def test_protected_port_filtered_in_apply(
+    hass: HomeAssistant,
+    mock_adapter: MagicMock,
+    mock_entry: MockConfigEntry,
+) -> None:
+    """A protected port that slips into a batch is dropped before writing."""
+    coordinator = await _setup(hass, mock_entry, {OPT_PROTECTED_PORTS: [3]})
+    await coordinator._async_apply({3: False, 1: False})  # noqa: SLF001
+    mock_adapter.async_set_ports_enabled.assert_awaited_once()
+    assert mock_adapter.async_set_ports_enabled.await_args.args == ([1],)
+
+
+async def test_apply_without_effective_ports(
+    hass: HomeAssistant,
+    mock_adapter: MagicMock,
+    mock_entry: MockConfigEntry,
+) -> None:
+    """When nothing remains to write, no call is made."""
+    coordinator = await _setup(hass, mock_entry, {OPT_PROTECTED_PORTS: [3]})
+    await coordinator._async_apply({3: False})  # noqa: SLF001
+    mock_adapter.async_set_ports_enabled.assert_not_awaited()
+
+
+async def test_write_error_reaches_all_waiters(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A failed combined write raises for every caller in the batch."""
+    fake_port.async_set_ports_enabled.side_effect = CannotConnectError
+    results = await asyncio.gather(
+        coordinator.async_set_port_enabled(1, enabled=False),
+        coordinator.async_set_port_enabled(2, enabled=False),
+        return_exceptions=True,
+    )
+    assert all(isinstance(r, CannotConnectError) for r in results)
+    assert fake_port.async_set_ports_enabled.await_count == 1
+
+
+async def test_reboot_marks_unavailable_and_recovers(
+    hass: HomeAssistant,
+    coordinator: HiSourceCoordinator,
+    fake_port: MagicMock,
+    events: Events,
+) -> None:
+    """After a reboot the outage is a reboot, not an unreachable device."""
+    await coordinator.async_reboot()
+    await hass.async_block_till_done()
+    fake_port.async_reboot.assert_awaited_once()
+    assert not coordinator.last_update_success
+    assert coordinator.update_interval == timedelta(seconds=BACKOFF_BASE_SECONDS)
+    assert (
+        hass.states.get("switch.lab_switch_port_1_enabled").state  # type: ignore[union-attr]
+        == "unavailable"
+    )
+    fake_port.async_fetch.side_effect = CannotConnectError
+    for _ in range(4):
+        await coordinator.async_refresh()
+    assert (0, "device_unreachable") not in _kinds(events)
+    fake_port.async_fetch.side_effect = None
+    await coordinator.async_refresh()
+    assert _kinds(events) == [(0, "device_rebooted")]
+    assert coordinator.last_update_success
+
+
+async def test_reboot_recovery_without_failures(
+    coordinator: HiSourceCoordinator, events: Events
+) -> None:
+    """A first successful refresh after the reboot emits device_rebooted."""
+    await coordinator.async_reboot()
+    await coordinator.async_refresh()
+    assert _kinds(events) == [(0, "device_rebooted")]
+
+
+async def test_clear_counters_calls_once_and_refreshes(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """Clearing counters passes all ports once and then refreshes."""
+    fetches = fake_port.async_fetch.await_count
+    await coordinator.async_clear_counters()
+    fake_port.async_clear_counters.assert_awaited_once_with([1, 2, 3, 4, 5])
+    await coordinator.async_request_refresh()
+    assert fake_port.async_fetch.await_count >= fetches
+
+
+async def test_refresh_never_overlaps(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """The operation lock serialises a refresh and a write."""
+    active = 0
+    peak = 0
+
+    async def slow_fetch() -> Any:
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0)
+        active -= 1
+        return make_snapshot()
+
+    async def slow_write(ports: Any, *, enabled: bool) -> tuple[bool, ...]:
+        nonlocal active, peak
+        active += 1
+        peak = max(peak, active)
+        await asyncio.sleep(0)
+        active -= 1
+        return (True,) * 5
+
+    fake_port.async_fetch.side_effect = slow_fetch
+    fake_port.async_set_ports_enabled.side_effect = slow_write
+    await asyncio.gather(
+        coordinator.async_refresh(),
+        coordinator.async_set_port_enabled(1, enabled=True),
+        coordinator.async_refresh(),
+    )
+    assert peak == 1

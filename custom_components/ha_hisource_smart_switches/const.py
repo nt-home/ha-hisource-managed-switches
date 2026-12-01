@@ -1,0 +1,54 @@
+"""Shared constants for the HiSource Smart Switches integration."""
+
+from __future__ import annotations
+
+from homeassistant.const import Platform
+
+DOMAIN = "ha_hisource_smart_switches"
+PLATFORMS: list[Platform] = [
+    Platform.BINARY_SENSOR,
+    Platform.BUTTON,
+    Platform.EVENT,
+    Platform.SENSOR,
+    Platform.SWITCH,
+]
+
+MANUFACTURER = "HiSource"
+
+# Config entry data keys. Host, port, username and password are stored encrypted.
+CONF_SSL = "ssl"
+CONF_VERIFY_SSL = "verify_ssl"
+CONF_AREA_ID = "area_id"
+SENSITIVE_KEYS = ("host", "port", "username", "password")
+
+# Options keys.
+OPT_SCAN_INTERVAL = "scan_interval"
+OPT_PROTECTED_PORTS = "protected_ports"
+
+DEFAULT_USERNAME = "admin"
+DEFAULT_PORT_HTTP = 80
+DEFAULT_PORT_HTTPS = 443
+DEFAULT_SSL = False
+DEFAULT_VERIFY_SSL = True
+MAX_CREDENTIAL_LENGTH = 16
+
+DEFAULT_SCAN_INTERVAL = 30
+MIN_SCAN_INTERVAL = 10
+MAX_SCAN_INTERVAL = 600
+BACKOFF_BASE_SECONDS = 10
+MAX_BACKOFF_SECONDS = 300
+DEGRADED_AFTER_FAILURES = 3
+IDENTITY_REFRESH_SECONDS = 600
+COALESCE_DELAY_SECONDS = 0.05
+CONFIG_ENTRY_MINOR_VERSION = 1
+
+ISSUE_CERT_VERIFICATION_DISABLED = "certificate_verification_disabled"
+
+# Event entity types.
+PORT_EVENT_TYPES = ["link_up", "link_down", "port_enabled", "port_disabled"]
+DEVICE_EVENT_TYPES = [
+    "device_unreachable",
+    "device_recovered",
+    "device_rebooted",
+    "authentication_failed",
+]

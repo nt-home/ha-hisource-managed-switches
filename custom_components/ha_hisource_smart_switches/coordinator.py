@@ -1,0 +1,256 @@
+"""Data update coordinator: one per switch, one shared snapshot."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import random
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field, replace
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
+from homeassistant.util import dt as dt_util
+
+from .application.audit import audit
+from .const import (
+    BACKOFF_BASE_SECONDS,
+    COALESCE_DELAY_SECONDS,
+    DEFAULT_SCAN_INTERVAL,
+    DEGRADED_AFTER_FAILURES,
+    DOMAIN,
+    MAX_BACKOFF_SECONDS,
+    OPT_PROTECTED_PORTS,
+    OPT_SCAN_INTERVAL,
+)
+from .domain.errors import (
+    CertificateError,
+    DeviceError,
+    InvalidAuthError,
+    MaxSessionsError,
+    ProtectedPortError,
+)
+from .domain.events import diff_snapshots
+from .domain.models import Snapshot
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from homeassistant.config_entries import ConfigEntry
+    from homeassistant.core import HomeAssistant
+
+    from .domain.ports import SwitchPort
+
+_LOGGER = logging.getLogger(__name__)
+
+type HiSourceConfigEntry = ConfigEntry[HiSourceCoordinator]
+type EventListener = Callable[[int, str, dict[str, Any]], None]
+
+
+@dataclass
+class _Batch:
+    """Port changes collected within the coalescing window."""
+
+    requests: dict[int, bool] = field(default_factory=dict)
+    done: asyncio.Event = field(default_factory=asyncio.Event)
+    error: BaseException | None = None
+
+
+class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
+    """Refresh and control one switch."""
+
+    config_entry: HiSourceConfigEntry
+
+    def __init__(
+        self, hass: HomeAssistant, entry: HiSourceConfigEntry, client: SwitchPort
+    ) -> None:
+        """Create the coordinator with the options driven interval."""
+        self._base = int(entry.options.get(OPT_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL))
+        super().__init__(
+            hass,
+            _LOGGER,
+            config_entry=entry,
+            name=f"{DOMAIN}_{entry.entry_id}",
+            update_interval=timedelta(seconds=self._base),
+            always_update=False,
+        )
+        self.client = client
+        self.consecutive_failures = 0
+        self.last_refresh_seconds: float | None = None
+        self.last_error_class: str | None = None
+        self._listeners_events: list[EventListener] = []
+        self._op_lock = asyncio.Lock()
+        self._batch: _Batch | None = None
+        self._rebooting = False
+
+    @property
+    def protected_ports(self) -> frozenset[int]:
+        """Return the ports that must never be disabled."""
+        raw = self.config_entry.options.get(OPT_PROTECTED_PORTS, [])
+        return frozenset(int(port) for port in raw)
+
+    @property
+    def connection_state(self) -> str:
+        """Return ``online``, ``degraded`` or ``offline`` for the status sensor."""
+        if self.last_update_success:
+            return "online"
+        if self.consecutive_failures >= DEGRADED_AFTER_FAILURES:
+            return "offline"
+        return "degraded"
+
+    def async_add_event_listener(self, listener: EventListener) -> Callable[[], None]:
+        """Register an event callback and return its remover."""
+        self._listeners_events.append(listener)
+
+        def _remove() -> None:
+            if listener in self._listeners_events:
+                self._listeners_events.remove(listener)
+
+        return _remove
+
+    def _emit(self, port: int, event_type: str, previous: str, new: str) -> None:
+        data = {
+            "port": port,
+            "previous": previous,
+            "new": new,
+            "timestamp": dt_util.utcnow().isoformat(),
+        }
+        for listener in list(self._listeners_events):
+            listener(port, event_type, data)
+
+    def _emit_device(self, event_type: str) -> None:
+        self._emit(0, event_type, "", event_type)
+
+    def _publish_events(self, new: Snapshot) -> None:
+        if self.data is None:
+            return
+        for event in diff_snapshots(self.data, new):
+            self._emit(event.port, event.event_type, event.previous, event.new)
+
+    async def _async_update_data(self) -> Snapshot:
+        started = time.monotonic()
+        async with self._op_lock:
+            try:
+                snapshot = await self.client.async_fetch()
+            except InvalidAuthError as exc:
+                audit("authentication", "failure", self.config_entry.entry_id)
+                self._emit_device("authentication_failed")
+                raise ConfigEntryAuthFailed(
+                    translation_domain=DOMAIN, translation_key="invalid_auth"
+                ) from exc
+            except DeviceError as exc:
+                self._register_failure(exc)
+                raise UpdateFailed(
+                    translation_domain=DOMAIN, translation_key=_error_key(exc)
+                ) from exc
+        self.last_refresh_seconds = time.monotonic() - started
+        self._after_success()
+        self._publish_events(snapshot)
+        return snapshot
+
+    def _after_success(self) -> None:
+        recovered = self.consecutive_failures > 0 or self._rebooting
+        if recovered:
+            self._emit_device(
+                "device_rebooted" if self._rebooting else "device_recovered"
+            )
+        self._rebooting = False
+        self.consecutive_failures = 0
+        self.last_error_class = None
+        self.update_interval = timedelta(seconds=self._base)
+
+    def _register_failure(self, exc: DeviceError) -> None:
+        self.consecutive_failures += 1
+        self.last_error_class = type(exc).__name__
+        if self.consecutive_failures == DEGRADED_AFTER_FAILURES:
+            _LOGGER.warning(
+                "The switch has not answered for %d consecutive refreshes",
+                DEGRADED_AFTER_FAILURES,
+            )
+            if not self._rebooting:
+                self._emit_device("device_unreachable")
+            # The base class skips listener updates on repeated failures, so
+            # publish the degraded to offline change of the status sensor.
+            self.async_update_listeners()
+        backoff = min(
+            BACKOFF_BASE_SECONDS * 2 ** (self.consecutive_failures - 1),
+            MAX_BACKOFF_SECONDS,
+        )
+        jitter = random.uniform(0, backoff * 0.1)  # noqa: S311
+        self.update_interval = timedelta(seconds=max(self._base, backoff + jitter))
+
+    async def async_set_port_enabled(self, port: int, *, enabled: bool) -> None:
+        """Queue a change; changes within the window become one write per value."""
+        if not enabled and port in self.protected_ports:
+            raise ProtectedPortError
+        batch = self._batch
+        if batch is not None:
+            batch.requests[port] = enabled
+            await batch.done.wait()
+            if batch.error is not None:
+                raise batch.error
+            return
+        batch = self._batch = _Batch()
+        batch.requests[port] = enabled
+        await asyncio.sleep(COALESCE_DELAY_SECONDS)
+        self._batch = None
+        try:
+            await self._async_apply(batch.requests)
+        except BaseException as exc:
+            batch.error = exc
+            raise
+        finally:
+            batch.done.set()
+
+    async def _async_apply(self, requests: Mapping[int, bool]) -> None:
+        audit("port_change", "requested", self.config_entry.entry_id)
+        async with self._op_lock:
+            confirmed: tuple[bool, ...] | None = None
+            for value in (True, False):
+                ports = sorted(p for p, enabled in requests.items() if enabled is value)
+                if value is False:
+                    ports = [p for p in ports if p not in self.protected_ports]
+                if ports:
+                    confirmed = await self.client.async_set_ports_enabled(
+                        ports, enabled=value
+                    )
+            if confirmed is None or self.data is None:
+                return
+            ports_new = tuple(
+                replace(p, admin_enabled=confirmed[p.number - 1])
+                if p.number <= len(confirmed)
+                else p
+                for p in self.data.ports
+            )
+            snapshot = replace(self.data, ports=ports_new)
+            self._publish_events(snapshot)
+            self.async_set_updated_data(snapshot)
+        audit("port_change", "success", self.config_entry.entry_id)
+
+    async def async_clear_counters(self) -> None:
+        """Ask the switch to clear all counters; never retried."""
+        audit("clear_counters", "requested", self.config_entry.entry_id)
+        async with self._op_lock:
+            await self.client.async_clear_counters([p.number for p in self.data.ports])
+        await self.async_request_refresh()
+
+    async def async_reboot(self) -> None:
+        """Reboot the switch once and mark the entities unavailable."""
+        audit("reboot", "requested", self.config_entry.entry_id)
+        async with self._op_lock:
+            await self.client.async_reboot()
+        self._rebooting = True
+        self.last_update_success = False
+        self.async_update_listeners()
+        self.update_interval = timedelta(seconds=BACKOFF_BASE_SECONDS)
+
+
+def _error_key(exc: DeviceError) -> str:
+    if isinstance(exc, CertificateError):
+        return "certificate_error"
+    if isinstance(exc, MaxSessionsError):
+        return "max_sessions"
+    return "cannot_connect"

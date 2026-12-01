@@ -1,6 +1,68 @@
 [project]
 name = "ha-hisource-smart-switches"
-version = "0.1.0"
+version = "0.3.0"
 description = "Home Assistant integration for HiSource smart switches"
 requires-python = ">=3.14"
 license = { text = "MIT" }
+
+[tool.ruff]
+line-length = 88
+target-version = "py314"
+extend-exclude = ["docs", ".sbom-venv", "dist"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC", "S", "SIM", "D"]
+ignore = ["D203", "D213"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106", "S104", "D"]
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+explicit_package_bases = true
+mypy_path = "."
+
+[[tool.mypy.overrides]]
+module = ["pytest_homeassistant.*", "yaml"]
+ignore_missing_imports = true
+
+[tool.pylint.main]
+py-version = "3.14"
+jobs = 2
+ignore-patterns = ["\\._.*"]
+
+[tool.pylint.basic]
+good-names = ["CONFIG_SCHEMA"]
+
+[tool.pylint."messages control"]
+disable = [
+    "abstract-method",
+    "too-few-public-methods",
+    "too-many-arguments",
+    "too-many-instance-attributes",
+    "too-many-positional-arguments",
+    "unused-argument",
+]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+addopts = "-p no:respx --cov=custom_components.ha_hisource_smart_switches --cov-branch --cov-report=term-missing"
+pythonpath = ["."]
+testpaths = ["tests"]
+markers = [
+    "security: security control tests",
+    "perf: performance tests",
+    "soak: long-running soak tests",
+]
+
+[tool.coverage.run]
+branch = true

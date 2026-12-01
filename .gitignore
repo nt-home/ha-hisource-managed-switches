@@ -129,3 +129,9 @@ cython_debug/
 .ruff_cache/
 .DS_Store
 ._*
+# Project
+.venv/
+.sbom-venv/
+dist/
+*.key
+runtime-requirements.txt

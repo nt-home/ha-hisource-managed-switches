@@ -1,0 +1,251 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a HiSource switch",
+        "description": "Enter the address and login of the switch. The switch limits the number of open sessions and sends the login over plain HTTP unless you enable SSL. Use an isolated management network.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "username": "User name",
+          "password": "Password",
+          "ssl": "Use secure endpoint (SSL)"
+        },
+        "data_description": {
+          "host": "Host name or IP address of the switch.",
+          "port": "Leave empty for 80 (443 with SSL).",
+          "username": "Login user name, at most 16 characters.",
+          "password": "Login password, at most 16 characters.",
+          "ssl": "Connect over HTTPS. The S21-5G itself only serves HTTP."
+        }
+      },
+      "tls": {
+        "title": "Certificate check",
+        "description": "Turning the check off accepts any certificate and raises a repair issue.",
+        "data": {
+          "verify_ssl": "Verify the SSL certificate"
+        },
+        "data_description": {
+          "verify_ssl": "Reject switches with an untrusted or mismatched certificate."
+        }
+      },
+      "area": {
+        "title": "Choose an area",
+        "description": "The switch is placed in this area. You can skip this step.",
+        "data": {
+          "area_id": "Area"
+        },
+        "data_description": {
+          "area_id": "Area of the switch."
+        }
+      },
+      "reauth_confirm": {
+        "title": "Sign in again",
+        "description": "The switch rejected the stored login. Enter the new password.",
+        "data": {
+          "password": "Password"
+        },
+        "data_description": {
+          "password": "New login password, at most 16 characters."
+        }
+      },
+      "reconfigure": {
+        "title": "Change connection",
+        "description": "The switch must keep the same MAC address. Enter the password again.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "ssl": "Use secure endpoint (SSL)",
+          "verify_ssl": "Verify the SSL certificate",
+          "password": "Password"
+        },
+        "data_description": {
+          "host": "Host name or IP address of the switch.",
+          "port": "Port of the web interface.",
+          "ssl": "Connect over HTTPS.",
+          "verify_ssl": "Reject untrusted certificates. Only used with SSL.",
+          "password": "Login password, at most 16 characters."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Cannot connect to the switch. Check the host, port and network.",
+      "invalid_auth": "The switch rejected the user name or password.",
+      "certificate_error": "The SSL certificate could not be verified. Fix the certificate or turn verification off.",
+      "max_sessions": "The switch has no free session. Close other sessions and try again.",
+      "unsupported_device": "This device does not look like a supported HiSource switch.",
+      "invalid_host": "Enter a valid host name or IP address (not a loopback or link-local address).",
+      "invalid_input": "The port must be 1 to 65535 and the user name and password 1 to 16 characters.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "secret_unavailable": "The stored login cannot be read. Remove and add the switch again."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "HiSource options",
+        "data": {
+          "scan_interval": "Refresh interval (seconds)",
+          "protected_ports": "Protected ports"
+        },
+        "data_description": {
+          "scan_interval": "10 to 600 seconds.",
+          "protected_ports": "Ports that can never be disabled, for example the uplink."
+        }
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_auth": {
+      "message": "The switch rejected the stored login."
+    },
+    "cannot_connect": {
+      "message": "The switch did not answer."
+    },
+    "certificate_error": {
+      "message": "The SSL certificate of the switch could not be verified."
+    },
+    "max_sessions": {
+      "message": "The switch has no free session."
+    },
+    "wrong_device": {
+      "message": "A different switch answers at the configured address."
+    },
+    "secret_unavailable": {
+      "message": "The stored login cannot be decrypted."
+    },
+    "no_device": {
+      "message": "No HiSource switch is set up."
+    },
+    "protected_port": {
+      "message": "Port {port} is protected and cannot be disabled."
+    },
+    "command_failed": {
+      "message": "The switch did not accept the command."
+    }
+  },
+  "issues": {
+    "certificate_verification_disabled": {
+      "title": "Certificate verification disabled",
+      "description": "A HiSource switch is used over SSL without checking its certificate. Open the switch connection settings and turn verification on."
+    }
+  },
+  "entity": {
+    "switch": {
+      "port_enabled": {
+        "name": "Port {port} enabled"
+      }
+    },
+    "binary_sensor": {
+      "port_link": {
+        "name": "Port {port} link"
+      }
+    },
+    "sensor": {
+      "port_speed": {
+        "name": "Port {port} speed",
+        "state": {
+          "automatic": "Automatic",
+          "10m": "10 Mbit/s",
+          "100m": "100 Mbit/s",
+          "1000m": "1 Gbit/s",
+          "2500m": "2.5 Gbit/s"
+        }
+      },
+      "port_duplex": {
+        "name": "Port {port} duplex",
+        "state": {
+          "half": "Half",
+          "full": "Full"
+        }
+      },
+      "port_flow_control": {
+        "name": "Port {port} flow control",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "port_tx_bytes": {
+        "name": "Port {port} sent"
+      },
+      "port_rx_bytes": {
+        "name": "Port {port} received"
+      },
+      "port_tx_packets": {
+        "name": "Port {port} packets sent"
+      },
+      "port_rx_packets": {
+        "name": "Port {port} packets received"
+      },
+      "firmware": {
+        "name": "Firmware"
+      },
+      "ip_address": {
+        "name": "IP address"
+      },
+      "hardware": {
+        "name": "Hardware"
+      },
+      "serial": {
+        "name": "Serial number"
+      },
+      "connection_state": {
+        "name": "Connection",
+        "state": {
+          "online": "Online",
+          "degraded": "Degraded",
+          "offline": "Offline"
+        }
+      }
+    },
+    "button": {
+      "reboot": {
+        "name": "Reboot"
+      },
+      "clear_counters": {
+        "name": "Clear counters"
+      }
+    },
+    "event": {
+      "port_event": {
+        "name": "Port {port} events",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "link_up": "Link up",
+              "link_down": "Link down",
+              "port_enabled": "Port enabled",
+              "port_disabled": "Port disabled"
+            }
+          }
+        }
+      },
+      "device_event": {
+        "name": "Device events",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "device_unreachable": "Device unreachable",
+              "device_recovered": "Device recovered",
+              "device_rebooted": "Device rebooted",
+              "authentication_failed": "Authentication failed"
+            }
+          }
+        }
+      }
+    }
+  },
+  "services": {
+    "refresh_now": {
+      "name": "Refresh now",
+      "description": "Refresh every switch immediately."
+    },
+    "rotate_secret_key": {
+      "name": "Rotate secret key",
+      "description": "Create a new encryption key and re-encrypt the stored logins."
+    }
+  }
+}

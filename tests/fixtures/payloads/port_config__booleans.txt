@@ -1,0 +1,1 @@
+var all_info = {state:[true],spd_cfg:[false],mode_cfg:[true],fc_cfg:[true],ability:[true],trunk_info:[true]};

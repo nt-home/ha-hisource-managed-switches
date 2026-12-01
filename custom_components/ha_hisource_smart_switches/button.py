@@ -1,0 +1,75 @@
+"""Maintenance buttons (disabled by default, administrator only)."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
+from homeassistant.const import EntityCategory
+from homeassistant.exceptions import HomeAssistantError
+
+from .const import DOMAIN
+from .domain.errors import DeviceError
+from .entity import HiSourceEntity
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+
+    from .coordinator import HiSourceConfigEntry, HiSourceCoordinator
+
+PARALLEL_UPDATES = 1
+
+
+async def async_setup_entry(
+    hass: HomeAssistant,
+    entry: HiSourceConfigEntry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+) -> None:
+    """Add the reboot and clear-counters buttons."""
+    coordinator = entry.runtime_data
+    async_add_entities([RebootButton(coordinator), ClearCountersButton(coordinator)])
+
+
+class _MaintenanceButton(HiSourceEntity, ButtonEntity):
+    """Base for dangerous actions: disabled by default, never retried."""
+
+    _attr_entity_category = EntityCategory.CONFIG
+    _attr_entity_registry_enabled_default = False
+
+    async def _async_run(self) -> None:
+        raise NotImplementedError
+
+    async def async_press(self) -> None:
+        """Run the action once after the administrator check."""
+        await self.async_require_admin()
+        try:
+            await self._async_run()
+        except DeviceError as exc:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="command_failed"
+            ) from exc
+
+
+class RebootButton(_MaintenanceButton):
+    """Reboot the switch."""
+
+    _attr_device_class = ButtonDeviceClass.RESTART
+
+    def __init__(self, coordinator: HiSourceCoordinator) -> None:
+        """Create the button."""
+        super().__init__(coordinator, "reboot")
+
+    async def _async_run(self) -> None:
+        await self.coordinator.async_reboot()
+
+
+class ClearCountersButton(_MaintenanceButton):
+    """Ask the switch to clear its traffic counters."""
+
+    def __init__(self, coordinator: HiSourceCoordinator) -> None:
+        """Create the button."""
+        super().__init__(coordinator, "clear_counters")
+
+    async def _async_run(self) -> None:
+        await self.coordinator.async_clear_counters()

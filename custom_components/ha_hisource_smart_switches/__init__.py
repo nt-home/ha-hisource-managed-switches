@@ -1,0 +1,114 @@
+"""HiSource Smart Switches: Home Assistant integration for HiSource S21 switches."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
+from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
+
+from .application.credentials import (
+    async_decrypt_settings,
+    async_remove_key,
+    async_rotate_key,
+    async_rotation_due,
+)
+from .application.factory import create_adapter
+from .application.issues import sync_certificate_issue
+from .const import CONF_AREA_ID, DOMAIN, PLATFORMS
+from .coordinator import HiSourceConfigEntry, HiSourceCoordinator
+from .domain.errors import (
+    CertificateError,
+    DeviceError,
+    InvalidAuthError,
+    MaxSessionsError,
+    SecretUnavailableError,
+)
+from .services import async_register_actions
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+    from homeassistant.helpers.typing import ConfigType
+
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    """Register the integration actions once."""
+    async_register_actions(hass)
+    return True
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> bool:
+    """Accept current entries and refuse entries from a newer major version."""
+    return entry.version <= 1
+
+
+async def async_setup_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> None:
+    """Decrypt the settings once, connect, verify identity and set up entities."""
+    if await async_rotation_due(hass):
+        await async_rotate_key(hass)
+    try:
+        settings = await async_decrypt_settings(hass, entry.data)
+    except SecretUnavailableError as exc:
+        raise ConfigEntryAuthFailed(
+            translation_domain=DOMAIN, translation_key="secret_unavailable"
+        ) from exc
+    client = create_adapter(hass, settings)
+    del settings
+    entry.async_on_unload(client.async_close)
+    try:
+        identity = await client.async_get_identity()
+    except InvalidAuthError as exc:
+        raise ConfigEntryAuthFailed(
+            translation_domain=DOMAIN, translation_key="invalid_auth"
+        ) from exc
+    except (CertificateError, MaxSessionsError) as exc:
+        key = (
+            "certificate_error" if isinstance(exc, CertificateError) else "max_sessions"
+        )
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN, translation_key=key
+        ) from exc
+    except DeviceError as exc:
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN, translation_key="cannot_connect"
+        ) from exc
+    if identity.mac != entry.unique_id:
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN, translation_key="wrong_device"
+        )
+    coordinator = HiSourceCoordinator(hass, entry, client)
+    await coordinator.async_config_entry_first_refresh()
+    entry.runtime_data = coordinator
+    sync_certificate_issue(hass, entry)
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    _apply_initial_area(hass, entry, identity.mac)
+
+
+def _apply_initial_area(
+    hass: HomeAssistant, entry: HiSourceConfigEntry, mac: str
+) -> None:
+    """Apply the area chosen during setup once, through the device ``area_id``."""
+    area_id = entry.data.get(CONF_AREA_ID)
+    if not area_id:
+        return
+    registry = dr.async_get(hass)
+    device = registry.async_get_device_by_identifier((DOMAIN, mac), entry.entry_id)
+    if device is not None and device.area_id is None:
+        registry.async_update_device(device.id, area_id=area_id)
+    hass.config_entries.async_update_entry(
+        entry, data={**entry.data, CONF_AREA_ID: None}
+    )
+
+
+async def async_unload_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> bool:
+    """Unload platforms; the client logs out through the unload callback."""
+    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+
+
+async def async_remove_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> None:
+    """Delete the key store together with the last entry."""
+    if not hass.config_entries.async_entries(DOMAIN):
+        await async_remove_key(hass)

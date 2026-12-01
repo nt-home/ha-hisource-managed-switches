@@ -1,0 +1,206 @@
+"""Setup, unload, migration and key store lifecycle tests."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from typing import Any
+from unittest.mock import MagicMock
+
+import pytest
+from homeassistant.config_entries import ConfigEntryState
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.ha_hisource_smart_switches import async_migrate_entry
+from custom_components.ha_hisource_smart_switches.application.credentials import (
+    STORAGE_KEY,
+    async_decrypt_settings,
+    async_encrypt_settings,
+    async_remove_key,
+)
+from custom_components.ha_hisource_smart_switches.const import (
+    CONFIG_ENTRY_MINOR_VERSION,
+    DOMAIN,
+)
+from custom_components.ha_hisource_smart_switches.domain.errors import (
+    CannotConnectError,
+    CertificateError,
+    InvalidAuthError,
+    MaxSessionsError,
+)
+from tests.conftest import IDENTITY, MAC, SETTINGS
+
+
+async def _setup(hass: HomeAssistant, entry: MockConfigEntry) -> None:
+    entry.add_to_hass(hass)
+    await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_setup_and_unload_logs_out(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    await _setup(hass, mock_entry)
+    assert mock_entry.state is ConfigEntryState.LOADED
+    assert hass.states.async_all()
+    fake_port.async_close.assert_not_awaited()
+    assert await hass.config_entries.async_unload(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    assert mock_entry.state.value == "not_loaded"
+    fake_port.async_close.assert_awaited_once()
+
+
+@pytest.mark.usefixtures("mock_adapter")
+@pytest.mark.parametrize(
+    "exc",
+    [CannotConnectError(), CertificateError(), MaxSessionsError()],
+)
+async def test_not_ready(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    fake_port: MagicMock,
+    exc: Exception,
+) -> None:
+    fake_port.async_get_identity.side_effect = exc
+    await _setup(hass, mock_entry)
+    assert mock_entry.state is ConfigEntryState.SETUP_RETRY
+    fake_port.async_close.assert_awaited()
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_wrong_device_not_ready(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    fake_port.async_get_identity.return_value = replace(
+        IDENTITY, mac="11:22:33:44:55:66"
+    )
+    await _setup(hass, mock_entry)
+    assert mock_entry.state is ConfigEntryState.SETUP_RETRY
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_invalid_auth_starts_reauth(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    fake_port.async_get_identity.side_effect = InvalidAuthError()
+    await _setup(hass, mock_entry)
+    assert mock_entry.state is ConfigEntryState.SETUP_ERROR
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [f["context"]["source"] for f in flows] == ["reauth"]
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_lost_key_store_starts_reauth(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    await async_remove_key(hass)
+    await _setup(hass, mock_entry)
+    assert mock_entry.state is ConfigEntryState.SETUP_ERROR
+    flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert [f["context"]["source"] for f in flows] == ["reauth"]
+    fake_port.async_get_identity.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_rotation_due_rotates_key(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+) -> None:
+    old = hass_storage[STORAGE_KEY]
+    old["data"]["rotated_at"] = (datetime.now(UTC) - timedelta(days=400)).isoformat()
+    before_keys = list(old["data"]["keys"])
+    before_pw = mock_entry.data["password"]
+    await _setup(hass, mock_entry)
+    assert mock_entry.state is ConfigEntryState.LOADED
+    data = hass_storage[STORAGE_KEY]["data"]
+    assert len(data["keys"]) == 1
+    assert data["keys"] != before_keys
+    assert mock_entry.data["password"] != before_pw
+    settings = await async_decrypt_settings(hass, mock_entry.data)
+    assert settings.password == SETTINGS.password
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_no_rotation_when_fresh(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+) -> None:
+    before = list(hass_storage[STORAGE_KEY]["data"]["keys"])
+    await _setup(hass, mock_entry)
+    assert hass_storage[STORAGE_KEY]["data"]["keys"] == before
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_initial_area_applied_once(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    areas = ar.async_get(hass)
+    first = areas.async_create("Rack")
+    second = areas.async_create("Office")
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_entry, data={**mock_entry.data, "area_id": first.id}
+    )
+    await _setup(hass, mock_entry)
+    registry = dr.async_get(hass)
+    device = registry.async_get_device_by_identifier((DOMAIN, MAC), mock_entry.entry_id)
+    assert device is not None
+    assert device.area_id == first.id
+    assert mock_entry.data["area_id"] is None
+    registry.async_update_device(device.id, area_id=second.id)
+    await hass.config_entries.async_reload(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    device = registry.async_get_device_by_identifier((DOMAIN, MAC), mock_entry.entry_id)
+    assert device is not None
+    assert device.area_id == second.id
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_no_area_leaves_device_unassigned(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    await _setup(hass, mock_entry)
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, MAC), mock_entry.entry_id
+    )
+    assert device is not None
+    assert device.area_id is None
+
+
+async def test_migration_refuses_future_major(hass: HomeAssistant) -> None:
+    future = MockConfigEntry(domain=DOMAIN, version=2, data={})
+    current = MockConfigEntry(domain=DOMAIN, version=1, data={})
+    assert await async_migrate_entry(hass, future) is False
+    assert await async_migrate_entry(hass, current) is True
+    future.add_to_hass(hass)
+    await hass.config_entries.async_setup(future.entry_id)
+    assert future.state is ConfigEntryState.MIGRATION_ERROR
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_key_store_removed_with_last_entry(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    hass_storage: dict[str, Any],
+) -> None:
+    other_settings = replace(SETTINGS, host="other.example.invalid")
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        minor_version=CONFIG_ENTRY_MINOR_VERSION,
+        unique_id="11:22:33:44:55:66",
+        title="Other",
+        data=await async_encrypt_settings(hass, other_settings),
+    )
+    mock_entry.add_to_hass(hass)
+    other.add_to_hass(hass)
+    assert STORAGE_KEY in hass_storage
+    await hass.config_entries.async_remove(mock_entry.entry_id)
+    assert STORAGE_KEY in hass_storage
+    await hass.config_entries.async_remove(other.entry_id)
+    assert STORAGE_KEY not in hass_storage
