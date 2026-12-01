@@ -43,7 +43,7 @@ async def rig() -> AsyncIterator[tuple[HiSourceAdapter, SwitchEmulator]]:
     emulator = SwitchEmulator()
     server = TestServer(emulator.make_app(), host="127.0.0.1")
     await server.start_server()
-    session = aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))
+    session = aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar())
     client = HiSourceClient(
         session, replace(SETTINGS, host="127.0.0.1", port=int(server.port or 0))
     )
@@ -83,12 +83,13 @@ async def test_identity_is_cached_then_refreshed(
     identity = await adapter.async_get_identity()
     assert identity.mac == "aa:bb:cc:dd:ee:ff"
     assert await adapter.async_get_identity() is identity
-    assert len(emu.calls("/sys_SystemInfoRpm.html")) == 1
+    # One login verification fetch plus one identity read.
+    assert len(emu.calls("/sys_SystemInfoRpm.html")) == 2
 
     now = time.monotonic()
     monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: now + 601))
     await adapter.async_get_identity()
-    assert len(emu.calls("/sys_SystemInfoRpm.html")) == 2
+    assert len(emu.calls("/sys_SystemInfoRpm.html")) == 3
 
 
 async def test_fetch_builds_snapshot_with_three_requests(rig: Rig) -> None:

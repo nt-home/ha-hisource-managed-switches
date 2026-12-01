@@ -20,16 +20,16 @@ USER_AGENT = "ha-hisource-smart-switches"
 
 
 def create_adapter(hass: HomeAssistant, settings: ConnectionSettings) -> SwitchPort:
-    """Create an adapter with a dedicated session and its own cookie jar.
+    """Create an adapter with a dedicated session per switch.
 
-    The switch host is a bare IP address, so the jar must accept such cookies;
-    certificate verification is controlled per switch and never globally.
+    The client replays the raw session cookie itself, so the session keeps no cookie
+    jar; certificate verification is controlled per switch and never globally.
     """
     session = async_create_clientsession(
         hass,
         verify_ssl=settings.verify_ssl,
         auto_cleanup=False,
-        cookie_jar=aiohttp.CookieJar(unsafe=True),
+        cookie_jar=aiohttp.DummyCookieJar(),
         headers={"User-Agent": USER_AGENT},
     )
     return HiSourceAdapter(HiSourceClient(session, settings, detach_on_close=True))

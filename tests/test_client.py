@@ -51,7 +51,7 @@ async def make_client() -> AsyncIterator[Factory]:
         server = TestServer(emulator.make_app(), host="127.0.0.1")
         await server.start_server()
         servers.append(server)
-        session = aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))
+        session = aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar())
         sessions.append(session)
         conf = replace(SETTINGS, host="127.0.0.1", port=server.port, **settings)  # type: ignore[arg-type]
         return HiSourceClient(session, conf), emulator
@@ -67,9 +67,14 @@ async def test_lazy_login_then_request(make_client: Factory) -> None:
     """The first request logs in with a form POST and verifies the session."""
     client, emu = await make_client()
     assert emu.requests == []
-    body = await client.request("/portCur.xml")
-    assert body.startswith("1,1,1,0,1,")
-    assert emu.paths() == ["/logon.cgi", "/portCur.xml", "/portCur.xml"]
+    body = await client.request("/sys_portsetting.html")
+    assert "all_info" in body
+    # The login is verified with a gated .html page; the .xml pages are open.
+    assert emu.paths() == [
+        "/logon.cgi",
+        "/sys_SystemInfoRpm.html",
+        "/sys_portsetting.html",
+    ]
     login = emu.calls("/logon.cgi")[0]
     assert login.method == "POST"
     assert login.form == {
@@ -115,31 +120,51 @@ async def test_session_limit(make_client: Factory) -> None:
 async def test_session_expiry_relogs_in_once(make_client: Factory) -> None:
     """A mid-session stub triggers one relogin and one retry."""
     client, emu = await make_client()
-    await client.request("/portCur.xml")
+    await client.request("/sys_portsetting.html")
     emu.requests.clear()
     emu.expire_sessions()
-    body = await client.request("/mibState.xml")
-    assert body.startswith("9223372036854775808,")
+    body = await client.request("/sys_portsetting.html")
+    assert "all_info" in body
     assert emu.paths() == [
-        "/mibState.xml",
+        "/sys_portsetting.html",
         "/logon.cgi",
-        "/portCur.xml",
-        "/mibState.xml",
+        "/sys_SystemInfoRpm.html",
+        "/sys_portsetting.html",
     ]
     assert emu.stub_count == 1
+
+
+async def test_fresh_login_stub_raises_without_second_login(
+    make_client: Factory,
+) -> None:
+    """A stub right after a fresh login never triggers another login attempt."""
+    client, emu = await make_client()
+    emu.stub_paths = {"/sys_portsetting.html"}
+    with pytest.raises(InvalidAuthError):
+        await client.request("/sys_portsetting.html")
+    assert len(emu.calls("/sys_portsetting.html")) == 1
+    assert len(emu.calls("/logon.cgi")) == 1
 
 
 async def test_persistent_stub_raises_invalid_auth(make_client: Factory) -> None:
     """A stub after relogin raises InvalidAuthError and forgets the session."""
     client, emu = await make_client()
-    emu.stub_paths = {"/mibState.xml"}
+    await client.request("/sys_portsetting.html")
+    emu.stub_paths = {"/sys_portsetting.html"}
     with pytest.raises(InvalidAuthError):
-        await client.request("/mibState.xml")
-    assert len(emu.calls("/mibState.xml")) == 2
+        await client.request("/sys_portsetting.html")
+    assert len(emu.calls("/sys_portsetting.html")) == 3
     assert len(emu.calls("/logon.cgi")) == 2
     emu.stub_paths = set()
-    assert (await client.request("/mibState.xml")).startswith("9223")
+    assert "all_info" in await client.request("/sys_portsetting.html")
     assert len(emu.calls("/logon.cgi")) == 3
+
+
+async def test_data_pages_are_open_without_a_session(make_client: Factory) -> None:
+    """The .xml pages answer without a login, so they never prove a login."""
+    client, emu = await make_client()
+    assert (await client._fetch("/portCur.xml")).startswith("1,1,1,0,1,")  # noqa: SLF001
+    assert emu.calls("/logon.cgi") == []
 
 
 async def test_requests_are_serialised(make_client: Factory) -> None:
@@ -170,7 +195,7 @@ async def test_connection_refused(make_client: Factory) -> None:
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
-    session = aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar(unsafe=True))
+    session = aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar())
     client = HiSourceClient(session, replace(SETTINGS, host="127.0.0.1", port=port))
     try:
         with pytest.raises(CannotConnectError):
@@ -286,3 +311,32 @@ async def test_close_detaches_a_shared_session(make_client: Factory) -> None:
     await client.request("/portCur.xml")
     await client.close()
     assert session.closed
+
+
+async def test_session_cookie_is_replayed_raw(make_client: Factory) -> None:
+    """Values with ``/``, ``+`` and ``=`` are sent back unquoted, as a browser does."""
+    client, emu = await make_client()
+    emu.cookie_suffix = "/+=="
+    body = await client.request("/sys_portsetting.html")
+    assert "all_info" in body
+    sent = [r.cookie for r in emu.requests if r.path == "/sys_portsetting.html"]
+    assert sent
+    assert all(cookie is not None and cookie.endswith("/+==") for cookie in sent)
+    assert emu.stub_count == 0
+
+
+async def test_cookie_is_forgotten_after_close(make_client: Factory) -> None:
+    """Closing drops the stored session cookie."""
+    client, _emu = await make_client()
+    await client.request("/sys_portsetting.html")
+    assert client._cookie is not None  # noqa: SLF001
+    await client.close()
+    assert client._cookie is None  # noqa: SLF001
+
+
+async def test_chunked_answer_is_read_completely(make_client: Factory) -> None:
+    """A body that arrives in many small chunks is never truncated."""
+    client, emu = await make_client()
+    emu.chunked_paths = {"/sys_portsetting.html", "/sys_SystemInfoRpm.html"}
+    assert await client.request("/sys_portsetting.html") == emu.port_settings()
+    assert await client.request("/sys_SystemInfoRpm.html") == emu.system_info()

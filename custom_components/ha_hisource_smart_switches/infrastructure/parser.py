@@ -22,7 +22,7 @@ VAR_SYSTEM_INFO = "data_info"
 VAR_PORT_SETTINGS = "all_info"
 
 _TOKEN_RE = re.compile(
-    r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|([{,]\s*)([A-Za-z_]\w*)\s*:""",
+    r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|([{,]\s*)([A-Za-z_]\w*)\s*:|,(?=\s*[\]}])""",
     re.DOTALL,
 )
 _MAC_RE = re.compile(r"^[0-9a-f]{12}$")
@@ -40,16 +40,18 @@ def check_size(body: str) -> None:
 
 
 def _to_json(text: str) -> str:
-    """Quote bare keys and normalise single quoted strings, leaving strings intact."""
+    """Quote bare keys, drop trailing commas and fix single quoted strings."""
 
     def _replace(match: re.Match[str]) -> str:
-        token = match.group(0)
+        piece = match.group(0)
+        if piece == ",":
+            return ""  # JavaScript trailing comma, invalid in JSON
         if match.group(2) is not None:
             return f'{match.group(1)}"{match.group(2)}":'
-        if token.startswith("'"):
-            inner = token[1:-1].replace('\\"', "\x00").replace('"', '\\"')
+        if piece.startswith("'"):
+            inner = piece[1:-1].replace('\\"', "\x00").replace('"', '\\"')
             return '"' + inner.replace("\x00", '\\"').replace("\\'", "'") + '"'
-        return token
+        return piece
 
     return _TOKEN_RE.sub(_replace, text)
 
@@ -70,8 +72,15 @@ def parse_inline_object(body: str, name: str) -> dict[str, Any]:
     return value
 
 
+def _unwrap(value: Any) -> Any:
+    """Return the single element of a one element list (the switch wraps values)."""
+    if isinstance(value, list) and len(value) == 1:
+        return value[0]
+    return value
+
+
 def _text(data: dict[str, Any], key: str, *, allow_empty: bool = False) -> str:
-    value = data.get(key)
+    value = _unwrap(data.get(key))
     if not isinstance(value, str) or len(value) > MAX_TEXT_LENGTH:
         raise ParseError(key)
     if not value and not allow_empty:
@@ -102,6 +111,8 @@ def parse_system_info(body: str) -> DeviceIdentity:
 
 def _int_list(data: dict[str, Any], key: str, count: int | None) -> tuple[int, ...]:
     value = data.get(key)
+    if isinstance(value, list) and len(value) == 1 and isinstance(value[0], list):
+        value = value[0]
     if not isinstance(value, list) or not 0 < len(value) <= MAX_PORTS:
         raise ParseError(key)
     if count is not None and len(value) != count:

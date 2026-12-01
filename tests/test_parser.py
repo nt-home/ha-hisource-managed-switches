@@ -73,7 +73,7 @@ def test_parse_inline_object_variants() -> None:
         ("nothing here", "missing object"),
         ("var a = {x:1}", "missing object"),
         ("var a = {x:};", "invalid object"),
-        ("var a = {x:1,};", "invalid object"),
+        ("var a = {x:1,,};", "invalid object"),
         ("x" * (parser.MAX_BODY_BYTES + 1), "oversized"),
     ],
 )
@@ -124,7 +124,9 @@ def test_parse_system_info_allows_empty_optional_fields() -> None:
         ({"macStr": "''"}, "macStr"),
         ({"macStr": "12"}, "macStr"),
         ({"firmwareStr": "null"}, "firmwareStr"),
-        ({"firmwareStr": "['a']"}, "firmwareStr"),
+        ({"firmwareStr": "['a', 'b']"}, "firmwareStr"),
+        ({"firmwareStr": "[['a']]"}, "firmwareStr"),
+        ({"firmwareStr": "[]"}, "firmwareStr"),
         ({"sysnameStr": "'" + "a" * 65 + "'"}, "sysnameStr"),
     ],
 )
@@ -247,3 +249,60 @@ def test_rows_reject_digit_bomb() -> None:
     """A number beyond Python's int digit limit fails closed, not with ValueError."""
     with pytest.raises(ParseError):
         parser.parse_counters("9" * 5000 + ",1;1,1;1,1;1,1", 2)
+
+
+REAL_SYSTEM_INFO = (
+    '<!DOCTYPE html> <html> <script>var data_info = {sysnameStr:["Lab switch"],'
+    'macStr:["AA:BB:CC:DD:EE:FF"],snStr:["SN0001"],ipStr:["192.0.2.21"],'
+    'netmaskStr:["255.255.255.0"],gatewayStr:["192.0.2.1"],dnsStr:["192.0.2.1"],'
+    'firmwareStr:["V2.0.1_20250416"], hardwareStr:["AN8855"]}; </script> '
+    '<style> body { font: 62.5%/1 "Arial", sans-serif; } fieldset { width: 650px; } '
+    "</style></html>"
+)
+
+
+def test_system_info_values_wrapped_in_one_element_arrays() -> None:
+    """The real unit wraps every value as a one element array."""
+    identity = parser.parse_system_info(REAL_SYSTEM_INFO)
+    assert identity.mac == "aa:bb:cc:dd:ee:ff"
+    assert identity.firmware == "V2.0.1_20250416"
+    assert identity.hardware == "AN8855"
+    assert identity.ip_address == "192.0.2.21"
+
+
+def test_port_config_accepts_nested_per_port_lists() -> None:
+    """Per-port lists may arrive wrapped in one outer list."""
+    body = (
+        "var all_info = {state:[[1,1,1,0,1]],spd_cfg:[[0,0,0,0,0]],"
+        "mode_cfg:[[2,2,2,2,2]],fc_cfg:[[0,0,0,0,0]],ability:[[31,31,31,31,31]],"
+        "trunk_info:[[0,0,0,0,0]]};"
+    )
+    assert parser.parse_port_config(body).state == (1, 1, 1, 0, 1)
+
+
+REAL_PORT_SETTINGS = (
+    "<!DOCTYPE html> <html> <script> var _trunk_info = [0,0,0,0,0]; "
+    'var _port_list = new Map([["1","a"],["2","b"]]); </script> <script> '
+    "var max_port_num = [5]; var sgmii_port_begin = [24]; var all_info = { "
+    "state:[1,1,1,0,1,], spd_cfg:[0,0,0,0,0,], mode_cfg:[2,2,2,2,2,], "
+    "fc_cfg:[1,1,1,1,1,], ability:[31,31,31,31,31,], trunk_info:[0,0,0,0,0,], }; "
+    "var portState = [0,0,0,0,0,]; var errType = 0; </script> "
+    "<style> body { font: 62.5%/1 Arial; } </style></html>"
+)
+
+
+def test_port_config_with_javascript_trailing_commas() -> None:
+    """The real page ends arrays and the object with trailing commas."""
+    config = parser.parse_port_config(REAL_PORT_SETTINGS)
+    assert config.state == (1, 1, 1, 0, 1)
+    assert config.flow_control == (1, 1, 1, 1, 1)
+    assert config.ability == (31,) * 5
+
+
+def test_trailing_comma_inside_a_string_is_kept() -> None:
+    """Only structural commas are removed, never text inside strings."""
+    body = (
+        'var data_info = {sysnameStr:["a,]"],macStr:["AA:BB:CC:DD:EE:FF"],'
+        'snStr:[""],ipStr:[""],firmwareStr:["f"],hardwareStr:[""],};'
+    )
+    assert parser.parse_system_info(body).name == "a,]"

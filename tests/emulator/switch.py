@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from aiohttp import web
 
 _PAD = "<!--" + "." * 200 + "-->"
+# The real unit serves these two data pages without any session.
+UNGATED_PATHS = frozenset({"/portCur.xml", "/mibState.xml"})
 STUB_BODY = (
     '<html><head><script>window.location.href="/index.html";</script></head>'
     "<body></body>" + _PAD
@@ -58,6 +60,8 @@ class SwitchEmulator:
     delay: float = 0.0
     login_max: bool = False
     stub_paths: set[str] = field(default_factory=set)
+    cookie_suffix: str = ""
+    chunked_paths: set[str] = field(default_factory=set)
     redirect_paths: set[str] = field(default_factory=set)
     overrides: dict[str, str | bytes] = field(default_factory=dict)
     # Observations.
@@ -140,8 +144,10 @@ class SwitchEmulator:
             form.get("password") == self.password
         ):
             token = secrets.token_hex(16)
+            token += self.cookie_suffix
             self.sessions.add(token)
-            response.set_cookie("Cookies", token)
+            # Raw header like the real switch (no quoting of special characters).
+            response.headers.add("Set-Cookie", f"Cookies={token}")
         return response
 
     def _record(
@@ -157,18 +163,23 @@ class SwitchEmulator:
         self.requests.append(recorded)
         return recorded
 
-    async def _protected(self, request: web.Request) -> web.Response:
+    async def _protected(self, request: web.Request) -> web.StreamResponse:
         recorded = self._record(request)
         self._in_flight += 1
         self.max_concurrent = max(self.max_concurrent, self._in_flight)
         try:
             await asyncio.sleep(self.delay or 0.002)
             path = request.path
-            if recorded.cookie not in self.sessions or path in self.stub_paths:
+            gated = path not in UNGATED_PATHS
+            if (gated and recorded.cookie not in self.sessions) or (
+                path in self.stub_paths
+            ):
                 recorded.stubbed = True
                 return web.Response(text=STUB_BODY)
             if path in self.redirect_paths:
                 raise web.HTTPFound("/index.html")
+            if path in self.chunked_paths:
+                return await self._stream(request, self._dispatch(request))
             if path in self.overrides:
                 body = self.overrides[path]
                 if isinstance(body, bytes):
@@ -177,6 +188,17 @@ class SwitchEmulator:
             return web.Response(text=self._dispatch(request))
         finally:
             self._in_flight -= 1
+
+    async def _stream(self, request: web.Request, text: str) -> web.StreamResponse:
+        """Answer in small chunks with pauses, like a slow chunked device."""
+        response = web.StreamResponse()
+        response.enable_chunked_encoding()
+        await response.prepare(request)
+        for start in range(0, len(text), 25):
+            await response.write(text[start : start + 25].encode())
+            await asyncio.sleep(0.005)
+        await response.write_eof()
+        return response
 
     def _dispatch(self, request: web.Request) -> str:
         path = request.path

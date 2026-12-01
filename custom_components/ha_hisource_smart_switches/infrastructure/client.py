@@ -25,9 +25,35 @@ if TYPE_CHECKING:
 REQUEST_TIMEOUT_SECONDS = 10
 PATH_LOGIN = "/logon.cgi"
 PATH_LOGOUT = "/logout.cgi"
-PATH_PROTECTED = "/portCur.xml"
+# Only the .html pages are gated; /portCur.xml and /mibState.xml answer without a
+# session on the reference unit, so they can never prove a login succeeded.
+PATH_PROTECTED = "/sys_SystemInfoRpm.html"
 LOGIN_MAX_MARKER = "login_max"
+COOKIE_NAME = "Cookies"
 REDIRECT_STUB = "redirect to index.html"
+
+
+async def _read_body(response: aiohttp.ClientResponse) -> bytes:
+    """Read the whole body, stopping once it exceeds the size limit.
+
+    ``content.read(n)`` returns only the bytes buffered so far, which truncated
+    chunked answers from the switch, so the stream is read until its end.
+    """
+    buffer = bytearray()
+    async for chunk in response.content.iter_any():
+        buffer += chunk
+        if len(buffer) > MAX_BODY_BYTES:
+            break
+    return bytes(buffer)
+
+
+def _session_cookie(response: aiohttp.ClientResponse) -> str | None:
+    """Return the raw ``Cookies=<value>`` pair of a Set-Cookie header, if any."""
+    for header in response.headers.getall("Set-Cookie", []):
+        pair = header.split(";", 1)[0].strip()
+        if pair.startswith(f"{COOKIE_NAME}="):
+            return pair
+    return None
 
 
 class HiSourceClient:
@@ -54,6 +80,10 @@ class HiSourceClient:
         self._password = settings.password
         self._lock = asyncio.Lock()
         self._logged_in = False
+        # The raw ``Cookies=<value>`` pair from the login response. It is replayed
+        # byte for byte: aiohttp's cookie jar re-quotes values that contain
+        # characters such as ``/``, ``+``, ``=`` or spaces, which the switch rejects.
+        self._cookie: str | None = None
 
     async def _fetch(
         self,
@@ -66,17 +96,22 @@ class HiSourceClient:
             url = f"{url}?{urlencode(params)}"
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT_SECONDS):
+                headers = {"Cookie": self._cookie} if self._cookie else None
                 if data is None:
-                    response = await self._session.get(url, allow_redirects=False)
+                    response = await self._session.get(
+                        url, headers=headers, allow_redirects=False
+                    )
                 else:
                     response = await self._session.post(
-                        url, data=data, allow_redirects=False
+                        url, data=data, headers=headers, allow_redirects=False
                     )
                 async with response:
+                    if data is not None:
+                        self._cookie = _session_cookie(response) or self._cookie
                     if 300 <= response.status < 400:  # noqa: PLR2004
                         # The switch redirects to the login page when not signed in.
                         return REDIRECT_STUB
-                    raw = await response.content.read(MAX_BODY_BYTES + 1)
+                    raw = await _read_body(response)
         except aiohttp.ClientConnectorCertificateError as exc:
             raise CertificateError from exc
         except (aiohttp.ClientError, TimeoutError, OSError) as exc:
@@ -87,6 +122,7 @@ class HiSourceClient:
 
     async def _login_locked(self) -> None:
         self._logged_in = False
+        self._cookie = None
         body = await self._fetch(
             PATH_LOGIN,
             data={
@@ -106,10 +142,15 @@ class HiSourceClient:
     ) -> str:
         """GET a protected resource; log in lazily and retry once on the stub."""
         async with self._lock:
-            if not self._logged_in:
+            fresh_login = not self._logged_in
+            if fresh_login:
                 await self._login_locked()
             body = await self._fetch(path, params)
             if is_login_stub(body):
+                if fresh_login:
+                    # Logged in moments ago: a second login cannot help.
+                    self._logged_in = False
+                    raise InvalidAuthError
                 await self._login_locked()
                 body = await self._fetch(path, params)
                 if is_login_stub(body):
@@ -124,6 +165,7 @@ class HiSourceClient:
                 with contextlib.suppress(CannotConnectError, CertificateError):
                     await self._fetch(PATH_LOGOUT)
                 self._logged_in = False
+            self._cookie = None
             if self._detach_on_close:
                 self._session.detach()
             else:
@@ -132,3 +174,4 @@ class HiSourceClient:
     def forget_session(self) -> None:
         """Mark the session as lost, for example after a reboot."""
         self._logged_in = False
+        self._cookie = None

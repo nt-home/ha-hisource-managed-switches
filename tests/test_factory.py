@@ -15,14 +15,13 @@ from custom_components.ha_hisource_smart_switches.infrastructure.adapter import 
 from .conftest import SETTINGS
 
 
-async def test_create_adapter_uses_dedicated_unsafe_cookie_jar(
+async def test_create_adapter_uses_dedicated_session_without_cookie_jar(
     hass: HomeAssistant,
 ) -> None:
-    """Each switch gets its own session whose jar accepts bare IP cookies."""
+    """Each switch gets its own session; cookies are replayed by the client."""
     adapter = create_adapter(hass, SETTINGS)
     assert isinstance(adapter, HiSourceAdapter)
     session = adapter._client._session  # noqa: SLF001
-    assert isinstance(session.cookie_jar, aiohttp.CookieJar)
-    assert session.cookie_jar._unsafe  # noqa: SLF001
+    assert isinstance(session.cookie_jar, aiohttp.DummyCookieJar)
     await adapter.async_close()
     assert session.closed

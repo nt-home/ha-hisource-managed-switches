@@ -24,7 +24,9 @@ Only the latest release receives security fixes.
 
 The HiSource S21-5G serves its web interface over plain HTTP, sends the login in a
 form body, changes state through unauthenticated `GET` requests and uses a
-script-readable session cookie. Place the switch on an isolated management network.
+script-readable session cookie. The data pages `/portCur.xml` (link state) and
+`/mibState.xml` (traffic counters) answer without any login on the reference unit
+(checked 2026-12-01), so only the `.html` pages prove a session. Place the switch on an isolated management network.
 The integration encrypts stored connection details, but the key store lives on the same
 host, so the vault protects data at rest (backups, exports) and not against an attacker
 who controls the Home Assistant host.
