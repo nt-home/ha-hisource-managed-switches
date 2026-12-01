@@ -19,7 +19,19 @@ STUB_BODY = STUB_BODY.ljust(322, " ")[:322]
 assert len(STUB_BODY) == 322  # noqa: S101
 assert "index.html" in STUB_BODY  # noqa: S101
 
+SECTION_PATHS = (
+    "/sys_Ipsetting.html",
+    "/vlan_PortBased.html",
+    "/cfg_LoopPreventionRpm.html",
+    "/cfg_EEEConfig.html",
+    "/cfg_JumboFrame.html",
+    "/cfg_BandWidthControl.html",
+    "/security_StormControlRpm.html",
+    "/cfg_PortMirrorRpm.html",
+    "/cfg_CloudConnection.html",
+)
 PROTECTED_PATHS = (
+    *SECTION_PATHS,
     "/sys_SystemInfoRpm.html",
     "/sys_portsetting.html",
     "/portCur.xml",
@@ -56,6 +68,18 @@ class SwitchEmulator:
     flow: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
     trunk: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
     tx_bytes: list[int] = field(default_factory=lambda: [2**63, 20, 300, 0, 2**64 - 1])
+    # System Config (values of the reference unit).
+    eee_bits: int = 0x1F
+    loop_enabled: int = 1
+    loop_states: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
+    vlan_state: int = 3
+    jumbo: tuple[int, int] = (1, 9)
+    ingress: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
+    egress: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
+    storm_state: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
+    mirror: list[int] = field(default_factory=lambda: [0, 0])
+    cloud: int = 0
+    dhcp: int = 0
     # Fault injection.
     delay: float = 0.0
     login_max: bool = False
@@ -116,6 +140,45 @@ class SwitchEmulator:
             f"trunk_info:{self._array(self.trunk)}}};\n"
             "</script></html>"
         )
+
+    def section(self, path: str) -> str:
+        """Return one System Config page (script data block only)."""
+        arr = self._array
+        zeros = arr([0] * len(self.state))
+        bodies = {
+            "/sys_Ipsetting.html": (
+                f"var ip_ds={{state:{self.dhcp},vlan:1,maxVlan:4094,autodnsstate:0,"
+                "ipStr:['192.0.2.21'],netmaskStr:['255.255.255.0'],"
+                "gatewayStr:['192.0.2.1'],dnsStr:['192.0.2.1'],};"
+            ),
+            "/vlan_PortBased.html": f"var vlanState = {self.vlan_state};",
+            "/cfg_LoopPreventionRpm.html": (
+                f'var lpEn = [{self.loop_enabled}];var recTime = ["00:00"];'
+                f"var portState = {arr(self.loop_states)[:-1]},];var stpEn = 0;"
+            ),
+            "/cfg_EEEConfig.html": (
+                f"var eeeinfo_ds = {{ portNum:{len(self.state)}, "
+                f"enable_bit:0x{self.eee_bits:X},}};"
+            ),
+            "/cfg_JumboFrame.html": (
+                f"var jumboinfo_ds = {{ enable:{self.jumbo[0]},"
+                f" mtusize:{self.jumbo[1]}}};"
+            ),
+            "/cfg_BandWidthControl.html": (
+                f"var portspeed_info = {{ingress:{arr(self.ingress)}, "
+                f"eggress:{arr(self.egress)}}};"
+            ),
+            "/security_StormControlRpm.html": (
+                f"var sc_info={{BCstate:{arr(self.storm_state)},UCstate:{zeros},"
+                f"MCstate:{zeros},BCmode:{zeros},MCmode:{zeros},UCmode:{zeros},"
+                f"BCspeed:{zeros},MCspeed:{zeros},UCspeed:{zeros},}}</script>"
+            ),
+            "/cfg_PortMirrorRpm.html": (
+                f"var mirr_info = {{mirrEn:{arr(self.mirror)}}};"
+            ),
+            "/cfg_CloudConnection.html": f"var mqttd_ds = {{ enable:{self.cloud}}};",
+        }
+        return f"<html><script>\n{bodies[path]}\n</script></html>"
 
     def port_status(self) -> str:
         """Return portCur.xml."""
@@ -206,6 +269,8 @@ class SwitchEmulator:
             return self.system_info()
         if path == "/sys_portsetting.html":
             return self.port_settings()
+        if path in SECTION_PATHS:
+            return self.section(path)
         if path == "/portCur.xml":
             return self.port_status()
         if path == "/mibState.xml":

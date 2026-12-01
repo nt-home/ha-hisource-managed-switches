@@ -7,10 +7,21 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ..domain.errors import ParseError
-from ..domain.models import DeviceIdentity, PortConfig, PortCounters, PortData
+from ..domain.models import (
+    DeviceIdentity,
+    JumboFrame,
+    LoopPrevention,
+    PortConfig,
+    PortCounters,
+    PortData,
+    StormRule,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 MAX_BODY_BYTES = 65536
 STUB_MAX_LENGTH = 400
@@ -20,9 +31,15 @@ MAX_COUNTER = 2**64 - 1
 
 VAR_SYSTEM_INFO = "data_info"
 VAR_PORT_SETTINGS = "all_info"
+MAX_RATE = 10**9
+# Jumbo Frame option codes of cfg_JumboFrame.html and their MTU in kilobytes.
+JUMBO_MTU_KB = {2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 12, 11: 15}
+# ``vlanState`` of the VLAN pages: 1 port-based, 2 802.1Q, 3 neither = Port Isolate.
+VLAN_MODES = {1: "port_based", 2: "vlan_802_1q", 3: "port_isolate"}
 
 _TOKEN_RE = re.compile(
-    r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|([{,]\s*)([A-Za-z_]\w*)\s*:|,(?=\s*[\]}])""",
+    r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|([{,]\s*)([A-Za-z_]\w*)\s*:|,(?=\s*[\]}])"""
+    r"""|(?<![\w.])0[xX][0-9A-Fa-f]{1,16}(?![\w.])""",
     re.DOTALL,
 )
 _MAC_RE = re.compile(r"^[0-9a-f]{12}$")
@@ -46,6 +63,8 @@ def _to_json(text: str) -> str:
         piece = match.group(0)
         if piece == ",":
             return ""  # JavaScript trailing comma, invalid in JSON
+        if piece[:2] in {"0x", "0X"}:
+            return str(int(piece, 16))  # hexadecimal literal, invalid in JSON
         if match.group(2) is not None:
             return f'{match.group(1)}"{match.group(2)}":'
         if piece.startswith("'"):
@@ -56,20 +75,51 @@ def _to_json(text: str) -> str:
     return _TOKEN_RE.sub(_replace, text)
 
 
+_END = r"\s*(?:;|(?=<))"
+
+
+def _load(text: str, message: str) -> Any:
+    try:
+        return json.loads(_to_json(text))
+    except ValueError as exc:
+        raise ParseError(message) from exc
+
+
 def parse_inline_object(body: str, name: str) -> dict[str, Any]:
     """Return the object assigned to ``name`` in an inline script."""
     check_size(body)
-    match = re.search(rf"(?:var\s+)?{re.escape(name)}\s*=\s*(\{{[^{{}}]*\}})\s*;", body)
+    match = re.search(
+        rf"\b(?:var\s+)?{re.escape(name)}\s*=\s*(\{{[^{{}}]*\}}){_END}", body
+    )
     if match is None:
         raise ParseError("missing object")
-    text = _to_json(match.group(1))
-    try:
-        value = json.loads(text)
-    except ValueError as exc:
-        raise ParseError("invalid object") from exc
+    value = _load(match.group(1), "invalid object")
     if not isinstance(value, dict):
         raise ParseError("not an object")
     return value
+
+
+def parse_inline_list(body: str, name: str) -> list[Any]:
+    """Return the flat array assigned to ``name`` in an inline script."""
+    check_size(body)
+    match = re.search(
+        rf"\b(?:var\s+)?{re.escape(name)}\s*=\s*(\[[^\[\]{{}}]*\]){_END}", body
+    )
+    if match is None:
+        raise ParseError("missing array")
+    value = _load(match.group(1), "invalid array")
+    if not isinstance(value, list) or len(value) > MAX_PORTS:
+        raise ParseError("not an array")
+    return value
+
+
+def parse_inline_int(body: str, name: str) -> int:
+    """Return the small non-negative integer assigned to ``name``."""
+    check_size(body)
+    match = re.search(rf"\b(?:var\s+)?{re.escape(name)}\s*=\s*(\d{{1,6}}){_END}", body)
+    if match is None:
+        raise ParseError("missing number")
+    return int(match.group(1))
 
 
 def _unwrap(value: Any) -> Any:
@@ -86,6 +136,11 @@ def _text(data: dict[str, Any], key: str, *, allow_empty: bool = False) -> str:
     if not value and not allow_empty:
         raise ParseError(key)
     return value
+
+
+def _optional_text(data: dict[str, Any], key: str) -> str:
+    """Return an optional text field: empty when the page does not send it."""
+    return _text(data, key, allow_empty=True) if key in data else ""
 
 
 def normalize_mac(raw: str) -> str:
@@ -106,6 +161,9 @@ def parse_system_info(body: str) -> DeviceIdentity:
         firmware=_text(data, "firmwareStr"),
         hardware=_text(data, "hardwareStr", allow_empty=True),
         ip_address=_text(data, "ipStr", allow_empty=True),
+        netmask=_optional_text(data, "netmaskStr"),
+        gateway=_optional_text(data, "gatewayStr"),
+        dns=_optional_text(data, "dnsStr"),
     )
 
 
@@ -172,9 +230,23 @@ def parse_counters(body: str, count: int) -> list[list[int]]:
 
 
 def build_ports(
-    config: PortConfig, status: list[list[int]], counters: list[list[int]]
+    config: PortConfig,
+    status: list[list[int]],
+    counters: list[list[int]],
+    extras: Mapping[str, Any] | None = None,
 ) -> tuple[PortData, ...]:
-    """Combine the three responses into immutable port data."""
+    """Combine the responses into immutable port data.
+
+    ``extras`` holds the parsed System Config sections by name; a section that
+    has not been read yet leaves its fields at ``None``.
+    """
+    extra = extras or {}
+    loop: LoopPrevention | None = extra.get("loop")
+    eee: tuple[bool, ...] | None = extra.get("eee")
+    limits: tuple[tuple[int, ...], tuple[int, ...]] | None = extra.get("speed_limit")
+    storm: tuple[tuple[StormRule, StormRule, StormRule], ...] | None = extra.get(
+        "storm"
+    )
     ports: list[PortData] = []
     for index, state in enumerate(config.state):
         ports.append(
@@ -191,6 +263,142 @@ def build_ports(
                     tx_packets=counters[2][index],
                     rx_packets=counters[3][index],
                 ),
+                speed_cfg=config.speed[index],
+                mode_cfg=config.mode[index],
+                flow_control_cfg=config.flow_control[index] != 0,
+                trunk_group=config.trunk[index],
+                eee_enabled=None if eee is None else eee[index],
+                ingress_limit_kbps=None if limits is None else limits[0][index],
+                egress_limit_kbps=None if limits is None else limits[1][index],
+                loop_state=None if loop is None else loop.port_states[index],
+                storm_broadcast=None if storm is None else storm[index][0],
+                storm_multicast=None if storm is None else storm[index][1],
+                storm_unicast=None if storm is None else storm[index][2],
             )
         )
     return tuple(ports)
+
+
+def parse_ip_settings(body: str) -> bool:
+    """Parse ``sys_Ipsetting.html``: True when the switch uses DHCP."""
+    data = parse_inline_object(body, "ip_ds")
+    state = data.get("state")
+    if isinstance(state, bool) or not isinstance(state, int) or state < 0:
+        raise ParseError("state")
+    return state >= 1
+
+
+def _flag(value: Any, key: str) -> bool:
+    """Return a 0/1 flag, possibly wrapped in a one element list."""
+    value = _unwrap(value)
+    if isinstance(value, bool) or value not in {0, 1}:
+        raise ParseError(key)
+    return bool(value == 1)
+
+
+def _ints(body: str, name: str, count: int) -> tuple[int, ...]:
+    values = parse_inline_list(body, name)
+    if len(values) != count:
+        raise ParseError(name)
+    return _int_list({name: values}, name, count)
+
+
+_TIME_RE = re.compile(r"^\d{2}:\d{2}$")
+
+
+def parse_loop_prevention(body: str, count: int) -> LoopPrevention:
+    """Parse ``cfg_LoopPreventionRpm.html``."""
+    enabled = parse_inline_list(body, "lpEn")
+    recovery = parse_inline_list(body, "recTime")
+    if len(enabled) != 1 or len(recovery) != 1:
+        raise ParseError("loop")
+    time_text = recovery[0]
+    if not isinstance(time_text, str) or not _TIME_RE.match(time_text):
+        raise ParseError("recTime")
+    return LoopPrevention(
+        enabled=_flag(enabled[0], "lpEn"),
+        recovery_time=time_text,
+        port_states=_ints(body, "portState", count),
+    )
+
+
+def parse_eee(body: str, count: int) -> tuple[bool, ...]:
+    """Parse ``cfg_EEEConfig.html`` (a bitmask of EEE enabled ports)."""
+    data = parse_inline_object(body, "eeeinfo_ds")
+    mask = data.get("enable_bit")
+    if (
+        isinstance(mask, bool)
+        or not isinstance(mask, int)
+        or mask < 0
+        or data.get("portNum") != count
+    ):
+        raise ParseError("eee")
+    return tuple(bool(mask & (1 << index)) for index in range(count))
+
+
+def parse_jumbo(body: str) -> JumboFrame:
+    """Parse ``cfg_JumboFrame.html``."""
+    data = parse_inline_object(body, "jumboinfo_ds")
+    enabled = _flag(data.get("enable"), "enable")
+    code = data.get("mtusize")
+    if isinstance(code, bool) or not isinstance(code, int) or code < 0:
+        raise ParseError("mtusize")
+    return JumboFrame(enabled=enabled, mtu_kb=JUMBO_MTU_KB.get(code))
+
+
+def parse_speed_limits(
+    body: str, count: int
+) -> tuple[tuple[int, ...], tuple[int, ...]]:
+    """Parse ``cfg_BandWidthControl.html``: ingress and egress limit in kbit/s."""
+    data = parse_inline_object(body, "portspeed_info")
+    ingress = _int_list(data, "ingress", count)
+    egress = _int_list(data, "eggress", count)  # the page's own spelling
+    # The page stores multiples of 32 kbit/s; 0 means unlimited.
+    if any(v > MAX_RATE for v in (*ingress, *egress)):
+        raise ParseError("rate")
+    return tuple(v * 32 for v in ingress), tuple(v * 32 for v in egress)
+
+
+def parse_storm(
+    body: str, count: int
+) -> tuple[tuple[StormRule, StormRule, StormRule], ...]:
+    """Parse ``security_StormControlRpm.html``: broadcast, multicast, unicast."""
+    data = parse_inline_object(body, "sc_info")
+    rules: list[list[StormRule]] = [[] for _ in range(count)]
+    for prefix in ("BC", "MC", "UC"):
+        states = _int_list(data, f"{prefix}state", count)
+        modes = _int_list(data, f"{prefix}mode", count)
+        speeds = _int_list(data, f"{prefix}speed", count)
+        if any(v > MAX_RATE for v in speeds) or any(v > 1 for v in (*states, *modes)):
+            raise ParseError(prefix)
+        for index in range(count):
+            rules[index].append(
+                StormRule(
+                    enabled=states[index] == 1,
+                    kbps_mode=modes[index] == 1,
+                    rate=speeds[index],
+                )
+            )
+    return tuple((r[0], r[1], r[2]) for r in rules)
+
+
+def parse_mirror(body: str) -> int:
+    """Parse ``cfg_PortMirrorRpm.html``: the number of enabled sessions."""
+    data = parse_inline_object(body, "mirr_info")
+    value = data.get("mirrEn")
+    if not isinstance(value, list) or not 0 < len(value) <= MAX_PORTS:
+        raise ParseError("mirrEn")
+    return sum(1 for item in value if _flag(item, "mirrEn"))
+
+
+def parse_vlan_mode(body: str) -> str:
+    """Parse the VLAN mode (Port Isolate, port-based or 802.1Q) of a VLAN page."""
+    mode = VLAN_MODES.get(parse_inline_int(body, "vlanState"))
+    if mode is None:
+        raise ParseError("vlanState")
+    return mode
+
+
+def parse_cloud(body: str) -> bool:
+    """Parse ``cfg_CloudConnection.html``: True when Cloud Connection is on."""
+    return _flag(parse_inline_object(body, "mqttd_ds").get("enable"), "enable")

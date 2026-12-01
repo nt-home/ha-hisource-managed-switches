@@ -14,9 +14,9 @@ from homeassistant.components.sensor import (
     SensorEntityDescription,
     SensorStateClass,
 )
-from homeassistant.const import EntityCategory, UnitOfInformation
+from homeassistant.const import EntityCategory, UnitOfDataRate, UnitOfInformation
 
-from .domain.models import DeviceIdentity, PortData
+from .domain.models import PortData, Snapshot
 from .entity import HiSourceEntity
 
 if TYPE_CHECKING:
@@ -30,6 +30,10 @@ PARALLEL_UPDATES = 0
 
 SPEEDS = {0: "automatic", 1: "10m", 2: "100m", 3: "1000m", 4: "2500m"}
 DUPLEXES = {0: "half", 1: "full"}
+DUPLEX_SETTINGS = {0: "half", 1: "full", 2: "automatic"}
+TRUNKS = {0: "none", 1: "trunk_1", 2: "trunk_2", 3: "trunk_3", 4: "trunk_4"}
+LOOP_STATES = {0: "normal", 1: "blocked", 2: "loop"}
+VLAN_MODES = ["port_isolate", "port_based", "vlan_802_1q"]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -44,13 +48,21 @@ class PortSensorDescription(SensorEntityDescription):
 class DeviceSensorDescription(SensorEntityDescription):
     """Description of a device level sensor."""
 
-    value_fn: Callable[[DeviceIdentity], StateType]
+    value_fn: Callable[[Snapshot], StateType]
 
 
 def _live(port: PortData, mapping: dict[int, str], code: int) -> str | None:
     if not port.link_up:
         return None
     return mapping.get(code)
+
+
+def _mapped(mapping: dict[int, str], code: int | None) -> str | None:
+    return None if code is None else mapping.get(code)
+
+
+def _on_off(value: bool | None) -> str | None:
+    return None if value is None else ("on" if value else "off")
 
 
 PORT_SENSORS: tuple[PortSensorDescription, ...] = (
@@ -113,6 +125,69 @@ PORT_SENSORS: tuple[PortSensorDescription, ...] = (
         entity_registry_enabled_default=False,
         value_fn=lambda p: p.counters.rx_packets,
     ),
+    PortSensorDescription(
+        key="port_speed_setting",
+        translation_key="port_speed_setting",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(SPEEDS.values()),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda p: _mapped(SPEEDS, p.speed_cfg),
+    ),
+    PortSensorDescription(
+        key="port_duplex_setting",
+        translation_key="port_duplex_setting",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(DUPLEX_SETTINGS.values()),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda p: _mapped(DUPLEX_SETTINGS, p.mode_cfg),
+    ),
+    PortSensorDescription(
+        key="port_flow_control_setting",
+        translation_key="port_flow_control_setting",
+        device_class=SensorDeviceClass.ENUM,
+        options=["on", "off"],
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda p: _on_off(p.flow_control_cfg),
+    ),
+    PortSensorDescription(
+        key="port_trunk_group",
+        translation_key="port_trunk_group",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(TRUNKS.values()),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda p: _mapped(TRUNKS, p.trunk_group),
+    ),
+    PortSensorDescription(
+        key="port_loop_state",
+        translation_key="port_loop_state",
+        device_class=SensorDeviceClass.ENUM,
+        options=list(LOOP_STATES.values()),
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda p: _mapped(LOOP_STATES, p.loop_state),
+    ),
+    PortSensorDescription(
+        key="port_ingress_limit",
+        translation_key="port_ingress_limit",
+        device_class=SensorDeviceClass.DATA_RATE,
+        native_unit_of_measurement=UnitOfDataRate.KILOBITS_PER_SECOND,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda p: p.ingress_limit_kbps,
+    ),
+    PortSensorDescription(
+        key="port_egress_limit",
+        translation_key="port_egress_limit",
+        device_class=SensorDeviceClass.DATA_RATE,
+        native_unit_of_measurement=UnitOfDataRate.KILOBITS_PER_SECOND,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda p: p.egress_limit_kbps,
+    ),
 )
 
 DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
@@ -120,25 +195,84 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
         key="firmware",
         translation_key="firmware",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda i: i.firmware,
+        value_fn=lambda s: s.identity.firmware,
     ),
     DeviceSensorDescription(
         key="ip_address",
         translation_key="ip_address",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda i: i.ip_address or None,
+        value_fn=lambda s: s.identity.ip_address or None,
     ),
     DeviceSensorDescription(
         key="hardware",
         translation_key="hardware",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda i: i.hardware or None,
+        value_fn=lambda s: s.identity.hardware or None,
     ),
     DeviceSensorDescription(
         key="serial",
         translation_key="serial",
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda i: i.serial or None,
+        value_fn=lambda s: s.identity.serial or None,
+    ),
+    DeviceSensorDescription(
+        key="mac_address",
+        translation_key="mac_address",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda s: s.identity.mac,
+    ),
+    DeviceSensorDescription(
+        key="netmask",
+        translation_key="netmask",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda s: s.identity.netmask or None,
+    ),
+    DeviceSensorDescription(
+        key="gateway",
+        translation_key="gateway",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda s: s.identity.gateway or None,
+    ),
+    DeviceSensorDescription(
+        key="dns_server",
+        translation_key="dns_server",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda s: s.identity.dns or None,
+    ),
+    DeviceSensorDescription(
+        key="vlan_mode",
+        translation_key="vlan_mode",
+        device_class=SensorDeviceClass.ENUM,
+        options=VLAN_MODES,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda s: s.system.vlan_mode,
+    ),
+    DeviceSensorDescription(
+        key="loop_recovery_time",
+        translation_key="loop_recovery_time",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda s: s.system.loop_recovery_time,
+    ),
+    DeviceSensorDescription(
+        key="jumbo_mtu",
+        translation_key="jumbo_mtu",
+        device_class=SensorDeviceClass.DATA_SIZE,
+        native_unit_of_measurement=UnitOfInformation.KILOBYTES,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda s: s.system.jumbo_mtu_kb,
+    ),
+    DeviceSensorDescription(
+        key="mirror_sessions",
+        translation_key="mirror_sessions",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        entity_registry_enabled_default=False,
+        value_fn=lambda s: s.system.mirror_sessions,
     ),
 )
 
@@ -206,7 +340,7 @@ class DeviceSensor(HiSourceEntity, SensorEntity):
     @property
     def native_value(self) -> StateType:
         """Return the value from the shared snapshot."""
-        return self.entity_description.value_fn(self.coordinator.data.identity)
+        return self.entity_description.value_fn(self.coordinator.data)
 
 
 class ConnectionStateSensor(HiSourceEntity, SensorEntity):

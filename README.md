@@ -1,15 +1,25 @@
 # HiSource Smart Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-0.3.1-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-smart-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-0.4.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-smart-switches/ci.yml)
 
-Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, reboot and counter-reset buttons, and automation events.
+Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, System Information and System Config diagnostics, reboot and counter-reset buttons, and automation events.
 
 ## Table of Contents
 
+- [Features](#features)
 - [Prerequisites](#prerequisites)
 - [Installation](#installation)
 - [Configuration](#configuration)
 - [Contributing](#contributing)
+- [Tests](#tests)
 - [License](#license)
+
+## Features
+
+- Switches each port on or off and reports link state, negotiated speed, duplex, flow control and traffic counters.
+- Reports System Information: MAC address, serial number, firmware, hardware version, IP address, subnet mask, gateway and DNS server.
+- Reports port configuration: configured speed, duplex and flow control, trunk group, loop state, ingress and egress speed limit, storm suppression and EEE.
+- Reports System Config: Port Isolate (VLAN mode), Loop Prevention, Jumbo Frame, port mirroring, Cloud Connection and DHCP client.
+- Provides reboot and clear-counter buttons and port and device events for automations.
 
 ## Prerequisites
 
@@ -33,11 +43,21 @@ The integration is configured through the Home Assistant user interface (config 
 
 - Setup asks for the host, port, user name, password, and whether to use SSL.
 - Options: refresh interval (`scan_interval`, 10 to 600 seconds, default 30) and `protected_ports`.
+- System Config pages are read once at setup, then one page per refresh, each at most every 10 minutes. All reads are read-only.
+- Configuration entities are diagnostic. The MAC address, network addresses, per-port configuration, speed limit and storm entities are disabled by default; enable them in the entity settings.
 - Configuration files: `custom_components/ha_hisource_smart_switches/manifest.json`, `hacs.json`, `pyproject.toml`.
 
 ## Contributing
 
-Contributions are welcome. Fork the [repository](https://github.com/nt-home/ha-hisource-smart-switches), create a branch, make your changes, and open a pull request.
+Contributions are welcome. Fork the [repository](https://github.com/nt-home/ha-hisource-smart-switches), create a branch, make your changes, and open a pull request. Run `pytest` to verify your changes before submitting.
+
+## Tests
+
+```sh
+pytest
+```
+
+The suite covers unit, integration and security tests with `pytest` and `pytest-homeassistant-custom-component` against a simulated switch.
 
 ## License
 

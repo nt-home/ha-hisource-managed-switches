@@ -92,5 +92,9 @@ async def test_one_entity_per_detected_port(
     mock_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
     await hass.async_block_till_done()
-    ids = [s.entity_id for s in hass.states.async_all("binary_sensor")]
+    ids = [
+        s.entity_id
+        for s in hass.states.async_all("binary_sensor")
+        if s.entity_id.endswith("_link")
+    ]
     assert len(ids) == 3

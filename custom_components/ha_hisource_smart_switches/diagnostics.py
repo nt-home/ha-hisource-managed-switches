@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.diagnostics import async_redact_data
@@ -43,6 +44,8 @@ async def async_get_config_entry_diagnostics(
         ),
         "firmware": coordinator.data.identity.firmware,
         "port_count": len(coordinator.data.ports),
+        # Feature flags only: no MAC, serial, IP, netmask, gateway or DNS.
+        "system": asdict(coordinator.data.system),
         "last_update_success": coordinator.last_update_success,
         "last_refresh_seconds": coordinator.last_refresh_seconds,
         "consecutive_failures": coordinator.consecutive_failures,

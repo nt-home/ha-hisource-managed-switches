@@ -108,6 +108,28 @@ All paths are relative to `http://<host>`. Method column is what the web UI uses
 
 **Admin state vs link state are different things.** `all_info.state` is what an operator configured; `portCur.xml` row 1 is what the PHY reports. After disabling port 4, row 1 stayed `1` until the link changed [V], so never derive admin state from `portCur.xml`.
 
+#### 4.1a System Config pages (read-only, captured 2026-12-01)
+
+Captured from the reference unit with `tools/capture_readonly.py`; redacted samples live in `tests/fixtures/real/`. All are GET pages with an inline script variable, parsed by the same fail-closed rules as section 5 (hexadecimal literals such as `0x1F` and arrays with trailing commas occur).
+
+| Section | Page | Inline data | Meaning |
+| --- | --- | --- | --- |
+| System Information | `sys_SystemInfoRpm.html` | `data_info.{macStr, snStr, ipStr, netmaskStr, gatewayStr, dnsStr, firmwareStr, hardwareStr, sysnameStr}` | each value is a one element array [V] |
+| IP settings | `sys_Ipsetting.html` | `ip_ds.state` | `0` static, `>=1` DHCP client [V] |
+| Port Settings | `sys_portsetting.html` | `all_info.{state, spd_cfg, mode_cfg, fc_cfg, ability, trunk_info}` | configured values per port; `trunk_info` `0` none, `1..4` trunk group [V] |
+| Port Isolate / VLAN mode | `vlan_PortBased.html` (also `vlan_8021q.html`, `security_Maccfg.html`) | `vlanState` | `1` port-based VLAN, `2` 802.1Q, `3` Port Isolate [I]; the unit reports `3` and shows the Port Isolate menu |
+| Loop Prevention | `cfg_LoopPreventionRpm.html` | `lpEn[0]`, `recTime[0]` (`"HH:MM"`), `portState[]` | enabled flag, recovery time, per port `0` normal, `1` blocked, `2` loop [V] from page constants |
+| EEE | `cfg_EEEConfig.html` | `eeeinfo_ds.{portNum, enable_bit}` | bitmask, bit N-1 is port N [V] |
+| Jumbo Frame | `cfg_JumboFrame.html` | `jumboinfo_ds.{enable, mtusize}` | size code `2..9` = 2..9 kB, `10` = 12 kB, `11` = 15 kB, `0` none [V] from the option list |
+| Port Speed Limit | `cfg_BandWidthControl.html` | `portspeed_info.{ingress, eggress}` | per port, unit 32 kbit/s, `0` unlimited [V] |
+| Storm Control | `security_StormControlRpm.html` | `sc_info.{BC,MC,UC}{state,mode,speed}` | broadcast, multicast, unknown unicast; mode `1` kbit/s, `0` packets/s [V] |
+| Port Mirror | `cfg_PortMirrorRpm.html` | `mirr_info.mirrEn[]` | one flag per session [V] |
+| Cloud Connection | `cfg_CloudConnection.html` | `mqttd_ds.enable` | `0` off [V] |
+
+**`vlan_MTU.html` (the Port Isolate page) closes the connection without a reply on the reference unit** (observed twice, 2026-12-01, while the other pages answered), so the client never requests it. Port Isolate is derived from `vlanState`.
+
+The client reads the System Config pages once at setup and then at most one page per refresh, each page at most every 10 minutes (PRQ-MON-03); a failing page keeps its last value and never fails the refresh.
+
 ### 4.2 Writes (all are GET, no token)
 
 | Action                                         | Request                                                                         | Status                                                    |

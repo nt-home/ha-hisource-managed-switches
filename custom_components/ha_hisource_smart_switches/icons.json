@@ -8,6 +8,36 @@
     "binary_sensor": {
       "port_link": {
         "default": "mdi:ethernet-cable"
+      },
+      "port_eee": {
+        "default": "mdi:leaf"
+      },
+      "port_storm_broadcast": {
+        "default": "mdi:weather-lightning"
+      },
+      "port_storm_multicast": {
+        "default": "mdi:weather-lightning"
+      },
+      "port_storm_unicast": {
+        "default": "mdi:weather-lightning"
+      },
+      "port_isolate": {
+        "default": "mdi:lan-disconnect"
+      },
+      "loop_prevention": {
+        "default": "mdi:reload-alert"
+      },
+      "jumbo_frame": {
+        "default": "mdi:package-variant"
+      },
+      "port_mirror": {
+        "default": "mdi:content-copy"
+      },
+      "cloud_connection": {
+        "default": "mdi:cloud-outline"
+      },
+      "dhcp_client": {
+        "default": "mdi:ip-network"
       }
     },
     "sensor": {
@@ -34,6 +64,51 @@
       },
       "connection_state": {
         "default": "mdi:lan-connect"
+      },
+      "port_speed_setting": {
+        "default": "mdi:speedometer-medium"
+      },
+      "port_duplex_setting": {
+        "default": "mdi:swap-horizontal"
+      },
+      "port_flow_control_setting": {
+        "default": "mdi:water-pump"
+      },
+      "port_trunk_group": {
+        "default": "mdi:call-merge"
+      },
+      "port_loop_state": {
+        "default": "mdi:reload-alert"
+      },
+      "port_ingress_limit": {
+        "default": "mdi:download-lock"
+      },
+      "port_egress_limit": {
+        "default": "mdi:upload-lock"
+      },
+      "mac_address": {
+        "default": "mdi:identifier"
+      },
+      "netmask": {
+        "default": "mdi:ip-network"
+      },
+      "gateway": {
+        "default": "mdi:router-network"
+      },
+      "dns_server": {
+        "default": "mdi:dns"
+      },
+      "vlan_mode": {
+        "default": "mdi:lan"
+      },
+      "loop_recovery_time": {
+        "default": "mdi:timer-sand"
+      },
+      "jumbo_mtu": {
+        "default": "mdi:package-variant"
+      },
+      "mirror_sessions": {
+        "default": "mdi:content-copy"
       }
     },
     "button": {

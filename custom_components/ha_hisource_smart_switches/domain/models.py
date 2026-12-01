@@ -15,6 +15,9 @@ class DeviceIdentity:
     firmware: str
     hardware: str
     ip_address: str
+    netmask: str = ""
+    gateway: str = ""
+    dns: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,8 +31,38 @@ class PortCounters:
 
 
 @dataclass(frozen=True, slots=True)
+class StormRule:
+    """Storm suppression of one traffic type on one port."""
+
+    enabled: bool
+    kbps_mode: bool
+    rate: int
+
+
+@dataclass(frozen=True, slots=True)
+class LoopPrevention:
+    """Global Loop Prevention settings and the per-port loop states."""
+
+    enabled: bool
+    recovery_time: str
+    port_states: tuple[int, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class JumboFrame:
+    """Jumbo Frame setting; ``mtu_kb`` is None while the feature is off."""
+
+    enabled: bool
+    mtu_kb: int | None
+
+
+@dataclass(frozen=True, slots=True)
 class PortData:
-    """Configuration, live status and counters of one port."""
+    """Configuration, live status and counters of one port.
+
+    The optional fields hold configured values and System Config sections;
+    they stay ``None`` until the slower System Config pages have been read.
+    """
 
     number: int
     admin_enabled: bool
@@ -38,6 +71,36 @@ class PortData:
     duplex_code: int
     flow_control_on: bool
     counters: PortCounters
+    speed_cfg: int | None = None
+    mode_cfg: int | None = None
+    flow_control_cfg: bool | None = None
+    trunk_group: int | None = None
+    eee_enabled: bool | None = None
+    ingress_limit_kbps: int | None = None
+    egress_limit_kbps: int | None = None
+    loop_state: int | None = None
+    storm_broadcast: StormRule | None = None
+    storm_multicast: StormRule | None = None
+    storm_unicast: StormRule | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SystemSettings:
+    """Device level System Config values (None while not yet read)."""
+
+    dhcp_enabled: bool | None = None
+    vlan_mode: str | None = None
+    loop_prevention: bool | None = None
+    loop_recovery_time: str | None = None
+    jumbo_enabled: bool | None = None
+    jumbo_mtu_kb: int | None = None
+    mirror_sessions: int | None = None
+    cloud_connection: bool | None = None
+
+    @property
+    def port_isolate(self) -> bool | None:
+        """Return True while the switch runs in Port Isolate mode."""
+        return None if self.vlan_mode is None else self.vlan_mode == "port_isolate"
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +109,7 @@ class Snapshot:
 
     identity: DeviceIdentity
     ports: tuple[PortData, ...] = field(default_factory=tuple)
+    system: SystemSettings = field(default_factory=SystemSettings)
 
     def port(self, number: int) -> PortData | None:
         """Return the port with the given number, if present."""

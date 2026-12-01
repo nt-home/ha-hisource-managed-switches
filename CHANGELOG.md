@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
+### Added
+
+- Added netmask, gateway and DNS server to the device identity and the `netmask`, `gateway`, `dns_server` and `mac_address` diagnostic sensors in `sensor.py`
+- Added configured port settings (speed, duplex, flow control, trunk group) and the `port_speed_setting`, `port_duplex_setting`, `port_flow_control_setting` and `port_trunk_group` diagnostic sensors
+- Added System Config readers in `infrastructure/parser.py` and `infrastructure/adapter.py` for IP settings, Port Isolate (VLAN mode), Loop Prevention, EEE, Jumbo Frame, port speed limit, storm control, port mirror and Cloud Connection
+- Added `port_loop_state`, `port_ingress_limit`, `port_egress_limit`, `vlan_mode`, `loop_recovery_time`, `jumbo_mtu` and `mirror_sessions` diagnostic sensors
+- Added `port_isolate`, `loop_prevention`, `jumbo_frame`, `port_mirror`, `cloud_connection`, `dhcp_client`, `port_eee` and `port_storm_*` diagnostic binary sensors in `binary_sensor.py`
+- Added `SystemSettings`, `LoopPrevention`, `JumboFrame` and `StormRule` models and hexadecimal literal support in the parser
+- Added `tools/capture_readonly.py` and `tools/live_readonly_check.py` for read-only captures and live checks of a real switch
+- Added redacted real-switch fixtures in `tests/fixtures/real/` and `tests/test_system_config.py`
+
+### Changed
+
+- Updated `infrastructure/adapter.py` to read all System Config pages at setup and then at most one page per refresh, each at most every 10 minutes, without failing a refresh when a page cannot be read
+- Updated `sensor.py` device sensors to read from the whole snapshot and `binary_sensor.py` to use entity descriptions
+- Updated `diagnostics.py` to include the System Config feature flags without network identifiers
+- Updated `strings.json`, `translations/en.json` and `icons.json` with the new entities
+- Updated `tests/emulator/switch.py` with the System Config pages
+- Updated `docs/requirements/product.requirements.instructions.md` (PRQ-MON-03, PRQ-PERF-07) and `docs/instructions/switch.interaction.instructions.md` with the System Config pages and the `vlan_MTU.html` finding
+- Updated `README.md` features and configuration
+- Bumped version to `0.4.0` in `manifest.json`, `pyproject.toml` and the `README.md` badge
+
 ## [0.3.1] - 2026-12-01
 
 ### Changed
@@ -47,6 +71,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/nt-home/ha-hisource-smart-switches/releases/tag/v0.3.0

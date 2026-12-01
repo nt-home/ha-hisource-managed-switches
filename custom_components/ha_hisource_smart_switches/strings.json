@@ -141,6 +141,36 @@
     "binary_sensor": {
       "port_link": {
         "name": "Port {port} link"
+      },
+      "port_eee": {
+        "name": "Port {port} EEE"
+      },
+      "port_storm_broadcast": {
+        "name": "Port {port} broadcast storm suppression"
+      },
+      "port_storm_multicast": {
+        "name": "Port {port} multicast storm suppression"
+      },
+      "port_storm_unicast": {
+        "name": "Port {port} unknown unicast storm suppression"
+      },
+      "port_isolate": {
+        "name": "Port isolate"
+      },
+      "loop_prevention": {
+        "name": "Loop prevention"
+      },
+      "jumbo_frame": {
+        "name": "Jumbo frame"
+      },
+      "port_mirror": {
+        "name": "Port mirroring"
+      },
+      "cloud_connection": {
+        "name": "Cloud connection"
+      },
+      "dhcp_client": {
+        "name": "DHCP client"
       }
     },
     "sensor": {
@@ -199,6 +229,84 @@
           "degraded": "Degraded",
           "offline": "Offline"
         }
+      },
+      "port_speed_setting": {
+        "name": "Port {port} speed setting",
+        "state": {
+          "automatic": "Automatic",
+          "10m": "10 Mbit/s",
+          "100m": "100 Mbit/s",
+          "1000m": "1 Gbit/s",
+          "2500m": "2.5 Gbit/s"
+        }
+      },
+      "port_duplex_setting": {
+        "name": "Port {port} duplex setting",
+        "state": {
+          "half": "Half",
+          "full": "Full",
+          "automatic": "Automatic"
+        }
+      },
+      "port_flow_control_setting": {
+        "name": "Port {port} flow control setting",
+        "state": {
+          "on": "On",
+          "off": "Off"
+        }
+      },
+      "port_trunk_group": {
+        "name": "Port {port} trunk group",
+        "state": {
+          "none": "None",
+          "trunk_1": "Trunk 1",
+          "trunk_2": "Trunk 2",
+          "trunk_3": "Trunk 3",
+          "trunk_4": "Trunk 4"
+        }
+      },
+      "port_loop_state": {
+        "name": "Port {port} loop state",
+        "state": {
+          "normal": "Normal",
+          "blocked": "Blocked",
+          "loop": "Loop detected"
+        }
+      },
+      "port_ingress_limit": {
+        "name": "Port {port} ingress speed limit"
+      },
+      "port_egress_limit": {
+        "name": "Port {port} egress speed limit"
+      },
+      "mac_address": {
+        "name": "MAC address"
+      },
+      "netmask": {
+        "name": "Subnet mask"
+      },
+      "gateway": {
+        "name": "Gateway"
+      },
+      "dns_server": {
+        "name": "DNS server"
+      },
+      "vlan_mode": {
+        "name": "VLAN mode",
+        "state": {
+          "port_isolate": "Port isolate",
+          "port_based": "Port-based VLAN",
+          "vlan_802_1q": "802.1Q VLAN"
+        }
+      },
+      "loop_recovery_time": {
+        "name": "Loop recovery time"
+      },
+      "jumbo_mtu": {
+        "name": "Jumbo frame MTU"
+      },
+      "mirror_sessions": {
+        "name": "Active mirror sessions"
       }
     },
     "button": {

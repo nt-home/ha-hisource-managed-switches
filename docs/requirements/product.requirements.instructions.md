@@ -323,7 +323,7 @@ Delivers the auto-refresh mechanism. Requirements:
 
 - PRQ-MON-01: One coordinator per switch refreshes configuration, link status and counters sequentially at a fixed interval; the default is 30 seconds and the user can set 10 to 600 seconds in options.
 - PRQ-MON-02: The 95th percentile refresh duration stays under 50 percent of the interval.
-- PRQ-MON-03: System information is fetched at setup and refreshed at most every 10 minutes.
+- PRQ-MON-03: System information is fetched at setup and refreshed at most every 10 minutes. The read-only System Config pages (IP settings, VLAN mode for Port Isolate, Loop Prevention, EEE, Jumbo Frame, port speed limit, storm control, port mirror, Cloud Connection) follow the same rule: all are read once at setup, then at most one page is read per refresh, and each page is re-read at most every 10 minutes. A page that fails to read keeps its last value, is retried after 2 minutes and never fails the refresh (PRQ-MON-05).
 - PRQ-MON-04: On failure the coordinator backs off exponentially from 10 seconds up to 5 minutes with jitter, marks entities unavailable (not off) and recovers on success.
 - PRQ-MON-05: Authentication errors start reauthentication; connection and parse errors only mark the update as failed.
 - PRQ-MON-06: A refresh can be requested manually and never overlaps a running refresh.
@@ -650,7 +650,7 @@ These attributes describe how well the product performs its functions and are st
 | PRQ-PERF-04 | A port toggle is confirmed within 5 seconds                                                       | Simulated device                              |
 | PRQ-PERF-05 | Setup completes within platform time limits, including a delayed device                           | Setup test with a 5 second delay              |
 | PRQ-PERF-06 | Memory stays bounded; no unbounded caches                                                         | Soak test of 24 hours of simulated refreshes  |
-| PRQ-PERF-07 | Request count per refresh is at most 3 sequential requests                                        | Request log in tests                          |
+| PRQ-PERF-07 | Request count per refresh is at most 3 sequential core requests, plus at most one slow-tier page (identity or System Config) | Request log in tests |
 
 ### Reliability & Availability
 

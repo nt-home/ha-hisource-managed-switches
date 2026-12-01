@@ -39,7 +39,12 @@ async def test_full_lifecycle(hass: HomeAssistant, fake_port: MagicMock) -> None
     assert PASSWORD not in repr(entry.data)
 
     assert len(hass.states.async_all("switch")) == 5
-    assert len(hass.states.async_all("binary_sensor")) == 5
+    links = [
+        s
+        for s in hass.states.async_all("binary_sensor")
+        if s.entity_id.endswith("_link")
+    ]
+    assert len(links) == 5
     assert len(hass.states.async_all("event")) == 6
     assert hass.states.get("switch.lab_switch_port_1_enabled").state == "on"  # type: ignore[union-attr]
 

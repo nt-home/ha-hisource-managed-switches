@@ -2,26 +2,43 @@
 
 from __future__ import annotations
 
+import logging
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from ..domain.errors import InvalidInputError
-from ..domain.models import Snapshot
+from ..domain.errors import CannotConnectError, InvalidInputError, ParseError
+from ..domain.models import Snapshot, SystemSettings
 from .parser import (
     build_ports,
+    parse_cloud,
     parse_counters,
+    parse_eee,
+    parse_ip_settings,
+    parse_jumbo,
+    parse_loop_prevention,
+    parse_mirror,
     parse_port_config,
     parse_port_status,
+    parse_speed_limits,
+    parse_storm,
     parse_system_info,
+    parse_vlan_mode,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Callable, Collection
 
     from ..domain.models import DeviceIdentity
     from .client import HiSourceClient
 
+_LOGGER = logging.getLogger(__name__)
+
 IDENTITY_MAX_AGE_SECONDS = 600
+SECTION_MAX_AGE_SECONDS = 600
+SECTION_RETRY_SECONDS = 120
+# After the first refresh (setup) at most one System Config page is read per
+# refresh, so a refresh stays within the identity refresh's 4 requests.
+SECTIONS_PER_REFRESH = 1
 PATH_SYSTEM_INFO = "/sys_SystemInfoRpm.html"
 PATH_PORT_SETTINGS = "/sys_portsetting.html"
 PATH_PORT_STATUS = "/portCur.xml"
@@ -29,6 +46,21 @@ PATH_COUNTERS = "/mibState.xml"
 PATH_PORT_SETTING_WRITE = "/port_setting.cgi"
 PATH_CLEAR_COUNTERS = "/clear_mib_counter.cgi"
 PATH_REBOOT = "/reboot.cgi"
+
+# Read-only System Config pages: name -> (path, parser taking body and port count).
+# Port Isolate has no page of its own here: ``vlan_MTU.html`` makes the reference
+# unit drop the connection, so the mode is read from the port-based VLAN page.
+SECTION_PAGES: dict[str, tuple[str, Callable[[str, int], Any]]] = {
+    "ip": ("/sys_Ipsetting.html", lambda body, _count: parse_ip_settings(body)),
+    "vlan": ("/vlan_PortBased.html", lambda body, _count: parse_vlan_mode(body)),
+    "loop": ("/cfg_LoopPreventionRpm.html", parse_loop_prevention),
+    "eee": ("/cfg_EEEConfig.html", parse_eee),
+    "jumbo": ("/cfg_JumboFrame.html", lambda body, _count: parse_jumbo(body)),
+    "speed_limit": ("/cfg_BandWidthControl.html", parse_speed_limits),
+    "storm": ("/security_StormControlRpm.html", parse_storm),
+    "mirror": ("/cfg_PortMirrorRpm.html", lambda body, _count: parse_mirror(body)),
+    "cloud": ("/cfg_CloudConnection.html", lambda body, _count: parse_cloud(body)),
+}
 
 
 def port_mask(ports: Collection[int], count: int) -> int:
@@ -49,6 +81,9 @@ class HiSourceAdapter:
         self._client = client
         self._identity: DeviceIdentity | None = None
         self._identity_at = 0.0
+        self._sections: dict[str, Any] = {}
+        self._section_due: dict[str, float] = {}
+        self._sections_loaded = False
 
     async def async_get_identity(self) -> DeviceIdentity:
         """Return the identity, fetching it when missing or older than 10 minutes."""
@@ -67,7 +102,53 @@ class HiSourceAdapter:
         count = len(config.state)
         status = parse_port_status(await self._client.request(PATH_PORT_STATUS), count)
         counters = parse_counters(await self._client.request(PATH_COUNTERS), count)
-        return Snapshot(identity=identity, ports=build_ports(config, status, counters))
+        await self._refresh_sections(count)
+        return Snapshot(
+            identity=identity,
+            ports=build_ports(config, status, counters, self._sections),
+            system=self._system_settings(),
+        )
+
+    async def _refresh_sections(self, count: int) -> None:
+        """Read the System Config pages that are due: all at setup, then one each.
+
+        A page that cannot be read keeps its last value and is retried soon; it
+        never fails the refresh, but a lost session still propagates.
+        """
+        now = time.monotonic()
+        due = sorted(
+            (name for name in SECTION_PAGES if self._section_due.get(name, 0) <= now),
+            key=lambda name: self._section_due.get(name, 0),
+        )
+        limit = SECTIONS_PER_REFRESH if self._sections_loaded else len(due)
+        self._sections_loaded = True
+        for name in due[:limit]:
+            path, parse = SECTION_PAGES[name]
+            try:
+                self._sections[name] = parse(await self._client.request(path), count)
+            except ParseError:
+                _LOGGER.debug("System Config page %s could not be parsed", path)
+                self._section_due[name] = time.monotonic() + SECTION_RETRY_SECONDS
+            except CannotConnectError:
+                _LOGGER.debug("System Config page %s did not answer", path)
+                self._section_due[name] = time.monotonic() + SECTION_RETRY_SECONDS
+                return
+            else:
+                self._section_due[name] = time.monotonic() + SECTION_MAX_AGE_SECONDS
+
+    def _system_settings(self) -> SystemSettings:
+        loop = self._sections.get("loop")
+        jumbo = self._sections.get("jumbo")
+        return SystemSettings(
+            dhcp_enabled=self._sections.get("ip"),
+            vlan_mode=self._sections.get("vlan"),
+            loop_prevention=None if loop is None else loop.enabled,
+            loop_recovery_time=None if loop is None else loop.recovery_time,
+            jumbo_enabled=None if jumbo is None else jumbo.enabled,
+            jumbo_mtu_kb=None if jumbo is None else jumbo.mtu_kb,
+            mirror_sessions=self._sections.get("mirror"),
+            cloud_connection=self._sections.get("cloud"),
+        )
 
     async def async_set_ports_enabled(
         self, ports: Collection[int], *, enabled: bool
