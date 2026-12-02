@@ -115,7 +115,6 @@ USER_SCHEMA = probatio.Schema(
         ): BooleanSelector(),
     }
 )
-AREA_SCHEMA = probatio.Schema({probatio.Optional(CONF_AREA_ID): AreaSelector()})
 REAUTH_SCHEMA = probatio.Schema(
     {probatio.Required(probatio.Secret(CONF_PASSWORD)): _PASSWORD}
 )
@@ -216,7 +215,6 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
 
     def __init__(self) -> None:
         """Initialise flow state (kept in memory only)."""
-        self._settings: ConnectionSettings | None = None
         self._title = ""
         self._mac = ""
 
@@ -269,21 +267,12 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
         self._mac, name = probe
         await self.async_set_unique_id(self._mac)
         self._abort_if_unique_id_configured()
-        self._settings = settings
         self._title = name or f"HiSource {self._mac[-5:]}"
         audit("setup", "success")
         _audit_certificate_bypass(settings)
-        return await self.async_step_area()
-
-    async def async_step_area(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Ask for an area and create the entry."""
-        assert self._settings is not None  # noqa: S101
-        if user_input is None:
-            return self.async_show_form(step_id="area", data_schema=AREA_SCHEMA)
-        data = await async_encrypt_settings(self.hass, self._settings)
-        data[CONF_AREA_ID] = user_input.get(CONF_AREA_ID)
+        # Home Assistant's own "Name and assign" dialog asks for the name and
+        # the area once the entry exists, so no area step is needed here.
+        data = await async_encrypt_settings(self.hass, settings)
         return self.async_create_entry(title=self._title, data=data)
 
     async def async_step_reauth(

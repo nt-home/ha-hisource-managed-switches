@@ -1,5 +1,5 @@
 # HiSource Smart Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-0.5.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-smart-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-0.5.1-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-smart-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, System Information and System Config diagnostics, reboot and counter-reset buttons, and automation events.
 
@@ -20,7 +20,7 @@ Home Assistant custom integration that monitors and controls HiSource S21 manage
 - Reports port configuration: configured speed, duplex and flow control, trunk group, loop state, ingress and egress speed limit, storm suppression and EEE.
 - Reports System Config: Port Isolate (VLAN mode), Loop Prevention, Jumbo Frame, port mirroring, Cloud Connection and DHCP client.
 - Provides reboot and clear-counter buttons and port and device events for automations.
-- Sets up a switch on one connection page (host, port, user name, password, Use SSL, Verify SSL certificate) and then asks for an area.
+- Sets up a switch on one connection page (host, port, user name, password, Use SSL, Verify SSL certificate); Home Assistant then asks for the device name and area in one step.
 - Reconfigures the connection and sets the refresh intervals, protected ports and area on one options page with collapsible sections.
 
 ## Prerequisites
@@ -43,11 +43,11 @@ pip install -r requirements_test.txt
 
 The integration is configured through the Home Assistant user interface (config flow). No environment variables are used.
 
-- **Setup** is one page with these fields: Host, Port, User name, Password, Use SSL and Verify SSL certificate. After the switch is validated, a second page asks for an area (optional).
+- **Setup** is one page with these fields: Host, Port, User name, Password, Use SSL and Verify SSL certificate. After the switch is validated, Home Assistant's own Name and assign dialog sets the device name and area.
   - Host accepts a host name, an IP address or a full URL such as `https://switch.example.org`; a URL sets SSL and the port (443 for `https`, 80 for `http`).
   - Port is optional; leave it empty to use 80 (443 with SSL).
   - User name defaults to `admin`. User name and password are at most 16 characters.
-  - Use SSL is off by default. Verify SSL certificate is on by default and is used only with Use SSL; turning it off raises a repair issue.
+  - Use SSL is on by default; switch it off if the switch or proxy listens on plain HTTP. Verify SSL certificate is off by default so a self-signed certificate works and is used only with Use SSL; while it is off a repair issue stays raised.
 - **Reconfigure** (Devices & services, the switch, Reconfigure) shows the same fields except the user name. Leave the password empty to keep the stored one; enter it again when you change the host, port or SSL setting. The switch must keep the same MAC address.
 - **Options** (Configure) is one page with collapsible sections. Saving reloads the switch.
   - Refresh, Status refresh: port configuration, link status and counters, 10 to 600 seconds, default 30 (`scan_interval`).

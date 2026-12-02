@@ -3,7 +3,7 @@
     "step": {
       "user": {
         "title": "Connect to your HiSource switch",
-        "description": "Enter the address and login of the switch. The switch limits the number of open sessions. If Use SSL is off, the password is sent unencrypted over your network, so use an isolated management network. The password is stored encrypted.",
+        "description": "Enter the address and login of the switch. The switch limits the number of open sessions. If Use SSL is off, the password is sent unencrypted over your network, so use an isolated management network. The password is stored encrypted. Home Assistant then asks for the device name and area.",
         "data": {
           "host": "Host",
           "port": "Port",
@@ -17,18 +17,8 @@
           "port": "Leave empty to use 443 with SSL or 80 without. Common alternatives are 8443.",
           "username": "Login user name, at most 16 characters.",
           "password": "Login password, at most 16 characters.",
-          "ssl": "Connect over HTTPS. Off by default because the S21-5G itself only serves HTTP; switch it on when a proxy with HTTPS is in front of the switch.",
-          "verify_ssl": "Check the certificate of the HTTPS endpoint. On by default; turn it off only for a self-signed certificate, which raises a repair issue. Only used with Use SSL."
-        }
-      },
-      "area": {
-        "title": "Choose an area",
-        "description": "The switch is placed in this area. You can skip this step.",
-        "data": {
-          "area_id": "Area"
-        },
-        "data_description": {
-          "area_id": "Area of the switch."
+          "ssl": "Connect over HTTPS. On by default; switch it off if the switch or your proxy listens on plain HTTP (the S21-5G itself only serves HTTP).",
+          "verify_ssl": "Check the certificate of the HTTPS endpoint. Off by default so a self-signed certificate works; turn it on when a proxy with a valid certificate is in front of the switch. Turning it off raises a repair issue. Only used with Use SSL."
         }
       },
       "reauth_confirm": {

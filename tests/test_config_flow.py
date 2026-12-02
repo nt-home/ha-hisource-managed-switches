@@ -65,9 +65,8 @@ async def test_user_flow_http(hass: HomeAssistant, fake_port: MagicMock) -> None
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], USER_INPUT
     )
-    assert result["step_id"] == "area"
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert "area_id" not in result["data"]
     assert result["title"] == "Lab switch"
     data = result["data"]
     for key in ("host", "port", "username", "password"):
@@ -95,13 +94,8 @@ async def test_user_flow_https_on_one_page(
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**USER_INPUT, "ssl": True, "verify_ssl": False}
     )
-    assert result["step_id"] == "area"
-    assert "event=certificate_verification outcome=disabled" in caplog.text
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"area_id": "living_room"}
-    )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert result["data"]["area_id"] == "living_room"
+    assert "event=certificate_verification outcome=disabled" in caplog.text
     settings = await async_decrypt_settings(hass, result["data"])
     assert settings.port == 443
     assert settings.ssl is True
@@ -118,7 +112,7 @@ async def test_user_flow_verified_https_is_not_audited_as_bypass(
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**USER_INPUT, "ssl": True, "verify_ssl": True}
     )
-    assert result["step_id"] == "area"
+    assert result["type"] is FlowResultType.CREATE_ENTRY
     assert "certificate_verification" not in caplog.text
 
 
@@ -138,8 +132,8 @@ async def test_user_form_is_one_page_in_velop_order(hass: HomeAssistant) -> None
     ]
     keys = {str(key): key for key in schema.schema}
     assert keys["port"].default is probatio.UNDEFINED
-    assert keys["ssl"].default() is False
-    assert keys["verify_ssl"].default() is True
+    assert keys["ssl"].default() is True
+    assert keys["verify_ssl"].default() is False
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
@@ -173,7 +167,6 @@ async def test_user_flow_explicit_port_and_untitled(
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**USER_INPUT, "port": 8080}
     )
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["title"] == f"HiSource {MAC[-5:]}"
     settings = await async_decrypt_settings(hass, result["data"])
     assert settings.port == 8080
@@ -195,7 +188,7 @@ async def test_user_flow_errors_then_recover(
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], USER_INPUT
     )
-    assert result["step_id"] == "area"
+    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
@@ -214,7 +207,7 @@ async def test_certificate_error_stays_on_the_connection_page(
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**USER_INPUT, "ssl": True, "verify_ssl": False}
     )
-    assert result["step_id"] == "area"
+    assert result["type"] is FlowResultType.CREATE_ENTRY
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
@@ -739,8 +732,7 @@ async def test_user_flow_accepts_url(
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**USER_INPUT, "host": url, "ssl": ssl_field}
     )
-    assert result["step_id"] == "area"
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.CREATE_ENTRY
     settings = await async_decrypt_settings(hass, result["data"])
     assert (settings.host, settings.port, settings.ssl) == (host, port, ssl)
     assert settings.verify_ssl is True

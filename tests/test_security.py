@@ -56,7 +56,6 @@ async def test_no_secret_in_logs_states_diagnostics_or_entry(
         result["flow_id"],
         {"host": HOST, "username": "admin", "password": PASSWORD, "ssl": False},
     )
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
     entry = hass.config_entries.async_entries(DOMAIN)[0]
