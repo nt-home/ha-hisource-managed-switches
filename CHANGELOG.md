@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-02
+
+### Changed
+
+- Updated `const.py` so the setup form starts with Use SSL on and Verify SSL certificate off
+- Updated the `user` step texts in `strings.json` and `translations/en.json` for the new defaults and to mention the Name and assign dialog
+- Updated the setup flow in `config_flow.py` to create the entry right after validation, so Home Assistant's Name and assign dialog sets the device name and area in one step
+- Updated `docs/requirements/product.requirements.instructions.md` (PRQ-ONB-01, PRQ-ONB-04, PRQ-TLS-02) and `README.md`
+- Bumped version to `0.5.1` in `manifest.json`, `pyproject.toml` and the `README.md` badge
+
+### Removed
+
+- Removed the area page (`async_step_area`) and its `area` texts from the setup flow; the area stays editable in the Device section of the options
+
 ## [0.5.0] - 2026-12-02
 
 ### Added
@@ -112,7 +126,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.3.1...v0.4.0

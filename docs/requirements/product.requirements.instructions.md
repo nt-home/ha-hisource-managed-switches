@@ -207,10 +207,10 @@ This theme covers everything the user does from installation to removal: the pop
 
 Delivers the Marketplace-installable integration and the config flow with these steps: connection form, validation, area selection, creation. Requirements:
 
-- PRQ-ONB-01: The form collects host name or IP address, port (1 to 65535, defaults 80 without TLS and 443 with TLS), user name (default `admin`), password (at most 16 characters, checked locally), a "Use SSL" toggle and a "Verify SSL certificate" toggle. All fields are on one page, in this order: host, port, user name, password, Use SSL, Verify SSL certificate. The port is optional and has no default value in the form. The verify toggle is always visible, defaults to on and is used only when SSL is on.
+- PRQ-ONB-01: The form collects host name or IP address, port (1 to 65535, defaults 80 without TLS and 443 with TLS), user name (default `admin`), password (at most 16 characters, checked locally), a "Use SSL" toggle (default on) and a "Verify SSL certificate" toggle (default off). All fields are on one page, in this order: host, port, user name, password, Use SSL, Verify SSL certificate. The port is optional and has no default value in the form. The verify toggle is always visible and is used only when SSL is on.
 - PRQ-ONB-02: Validation logs in, fetches a protected resource, reads the MAC address and creates the entry only when all three succeed; the entry unique identifier is the MAC address, and a second entry for the same MAC aborts with a clear message.
 - PRQ-ONB-03: Each failure maps to a specific, translated message: cannot connect, invalid authentication, certificate verification failed, maximum sessions reached, unsupported device.
-- PRQ-ONB-04: After validation, a dropdown (the platform's area selector) lets the user choose an area; the chosen area identifier is applied to the device through the device registry `area_id` when the entry loads for the first time, and the integration never reads the removed `suggested_area` attribute of a device entry (E22).
+- PRQ-ONB-04: After validation the entry is created and Home Assistant's own "Name and assign" dialog asks for the device name and area in one step, so the flow has no area page of its own; the area can be changed later in the Device section of the options. The integration never reads the removed `suggested_area` attribute of a device entry (E22).
 - PRQ-ONB-05: The user can repeat the flow to add more switches; each switch is an independent entry and device.
 - PRQ-ONB-06: The flow rejects loopback and link-local hosts and never concatenates user text into a request.
 
@@ -276,7 +276,7 @@ For `Home Administrators` who `fear credential leaks through backups, diagnostic
 Delivers optional TLS with an explicit certificate-verification choice. Requirements:
 
 - PRQ-TLS-01: With SSL on, the client connects over HTTPS to the configured port; with SSL off it uses HTTP and the form shows a cleartext warning.
-- PRQ-TLS-02: "Verify the SSL certificate" defaults to on; with it on, an untrusted or mismatched certificate fails validation with a specific message.
+- PRQ-TLS-02: "Verify SSL certificate" is a visible toggle that defaults to off, so a self-signed certificate works, and the certificate-verification-disabled repair issue stays raised while it is off; with it on, an untrusted or mismatched certificate fails validation with a specific message.
 - PRQ-TLS-03: With verification off, the integration connects to switches that present self-signed or mismatched certificates; the choice is stored per entry and raises a repair issue that the user can dismiss only by changing the option.
 - PRQ-TLS-04: A dedicated client session with its own cookie jar is used per switch (an IP host needs a permissive jar, E17); the session is closed on unload.
 - PRQ-TLS-05: The minimum protocol version is TLS 1.2, with TLS 1.3 preferred (E11); disabling certificate verification never lowers the minimum version.

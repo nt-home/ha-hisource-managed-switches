@@ -27,8 +27,6 @@ async def test_full_lifecycle(hass: HomeAssistant, fake_port: MagicMock) -> None
         result["flow_id"],
         {"host": HOST, "username": "admin", "password": PASSWORD, "ssl": False},
     )
-    assert result["step_id"] == "area"
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     assert result["type"] is FlowResultType.CREATE_ENTRY
     await hass.async_block_till_done()
 
@@ -93,7 +91,7 @@ async def test_refresh_now_without_entries_fails(hass: HomeAssistant) -> None:
 @pytest.mark.usefixtures("mock_adapter")
 async def test_duplicate_device_aborts(hass: HomeAssistant) -> None:
     """The same MAC cannot be added twice."""
-    for expected in (FlowResultType.FORM, FlowResultType.ABORT):
+    for expected in (FlowResultType.CREATE_ENTRY, FlowResultType.ABORT):
         result = await hass.config_entries.flow.async_init(
             DOMAIN, context={"source": "user"}
         )
@@ -102,9 +100,5 @@ async def test_duplicate_device_aborts(hass: HomeAssistant) -> None:
             {"host": HOST, "username": "admin", "password": PASSWORD, "ssl": False},
         )
         assert result["type"] is expected
-        if expected is FlowResultType.FORM:
-            result = await hass.config_entries.flow.async_configure(
-                result["flow_id"], {}
-            )
-            assert result["type"] is FlowResultType.CREATE_ENTRY
+        if expected is FlowResultType.CREATE_ENTRY:
             await hass.async_block_till_done()
