@@ -51,4 +51,4 @@ jobs:
       - name: Publish as a pre-release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/ha_hisource_smart_switches.zip dist/sbom.cdx.json --prerelease --title "$GITHUB_REF_NAME" --notes-file dist/release-notes.md
+        run: gh release create "$GITHUB_REF_NAME" dist/ha_hisource_smart_switches.zip dist/sbom.cdx.json --latest --title "$GITHUB_REF_NAME" --notes-file dist/release-notes.md
