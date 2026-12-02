@@ -207,7 +207,7 @@ This theme covers everything the user does from installation to removal: the pop
 
 Delivers the Marketplace-installable integration and the config flow with these steps: connection form, validation, area selection, creation. Requirements:
 
-- PRQ-ONB-01: The form collects host name or IP address, port (1 to 65535, defaults 80 without TLS and 443 with TLS), user name (default `admin`), password (at most 16 characters, checked locally), a "Use secure endpoint (SSL)" toggle and a "Verify the SSL certificate" toggle that is shown only when SSL is on.
+- PRQ-ONB-01: The form collects host name or IP address, port (1 to 65535, defaults 80 without TLS and 443 with TLS), user name (default `admin`), password (at most 16 characters, checked locally), a "Use SSL" toggle and a "Verify SSL certificate" toggle. All fields are on one page, in this order: host, port, user name, password, Use SSL, Verify SSL certificate. The port is optional and has no default value in the form. The verify toggle is always visible, defaults to on and is used only when SSL is on.
 - PRQ-ONB-02: Validation logs in, fetches a protected resource, reads the MAC address and creates the entry only when all three succeed; the entry unique identifier is the MAC address, and a second entry for the same MAC aborts with a clear message.
 - PRQ-ONB-03: Each failure maps to a specific, translated message: cannot connect, invalid authentication, certificate verification failed, maximum sessions reached, unsupported device.
 - PRQ-ONB-04: After validation, a dropdown (the platform's area selector) lets the user choose an area; the chosen area identifier is applied to the device through the device registry `area_id` when the entry loads for the first time, and the integration never reads the removed `suggested_area` attribute of a device entry (E22).
@@ -232,9 +232,9 @@ For `Home Administrators who own a HiSource S21-5G` who `cannot add the switch t
 
 Delivers reconfigure, reauthentication, options and removal. Requirements:
 
-- PRQ-LCM-01: A reconfigure step changes host, port and TLS options and re-validates; it aborts if the MAC address differs from the stored identity (E2).
+- PRQ-LCM-01: A reconfigure step changes host, port and TLS options and re-validates; it aborts if the MAC address differs from the stored identity (E2). The page repeats the setup fields; an empty password keeps the stored one, but a changed host, port or SSL setting requires the password again, so the stored password is never sent to a new address unprompted.
 - PRQ-LCM-02: When the coordinator receives an authentication error, it starts reauthentication; the user enters a new password and the entry reloads (E2).
-- PRQ-LCM-03: An options step changes the refresh interval and the protected ports.
+- PRQ-LCM-03: One options page with collapsible sections changes the Refresh intervals (status refresh in seconds, system data refresh in minutes), the protected ports and the area of the switch. Saving reloads the entry.
 - PRQ-LCM-04: Removing an entry calls the switch's logout, deletes the stored ciphertext and releases the session slot; unloading does the same without deleting data.
 - PRQ-LCM-05: A user can remove one switch without affecting the others.
 
@@ -321,9 +321,9 @@ This theme gives users fresh, trustworthy information: a fixed-interval refresh 
 
 Delivers the auto-refresh mechanism. Requirements:
 
-- PRQ-MON-01: One coordinator per switch refreshes configuration, link status and counters sequentially at a fixed interval; the default is 30 seconds and the user can set 10 to 600 seconds in options.
+- PRQ-MON-01: One coordinator per switch refreshes configuration, link status and counters sequentially at a fixed interval, the status refresh; the default is 30 seconds and the user can set 10 to 600 seconds in the Refresh section of the options.
 - PRQ-MON-02: The 95th percentile refresh duration stays under 50 percent of the interval.
-- PRQ-MON-03: System information is fetched at setup and refreshed at most every 10 minutes. The read-only System Config pages (IP settings, VLAN mode for Port Isolate, Loop Prevention, EEE, Jumbo Frame, port speed limit, storm control, port mirror, Cloud Connection) follow the same rule: all are read once at setup, then at most one page is read per refresh, and each page is re-read at most every 10 minutes. A page that fails to read keeps its last value, is retried after 2 minutes and never fails the refresh (PRQ-MON-05).
+- PRQ-MON-03: System information is fetched at setup and refreshed at most every system data interval, 10 minutes by default; the user can set 5 to 1440 minutes in the Refresh section of the options. The read-only System Config pages (IP settings, VLAN mode for Port Isolate, Loop Prevention, EEE, Jumbo Frame, port speed limit, storm control, port mirror, Cloud Connection) follow the same rule: all are read once at setup, then at most one page is read per refresh, and each page is re-read at most every system data interval. A page that fails to read keeps its last value, is retried after 2 minutes and never fails the refresh (PRQ-MON-05).
 - PRQ-MON-04: On failure the coordinator backs off exponentially from 10 seconds up to 5 minutes with jitter, marks entities unavailable (not off) and recovers on success.
 - PRQ-MON-05: Authentication errors start reauthentication; connection and parse errors only mark the update as failed.
 - PRQ-MON-06: A refresh can be requested manually and never overlaps a running refresh.

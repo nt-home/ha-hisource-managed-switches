@@ -19,10 +19,14 @@ MANUFACTURER = "HiSource"
 CONF_SSL = "ssl"
 CONF_VERIFY_SSL = "verify_ssl"
 CONF_AREA_ID = "area_id"
+SECTION_REFRESH = "refresh"
+SECTION_PORTS = "ports"
+SECTION_DEVICE = "device"
 SENSITIVE_KEYS = ("host", "port", "username", "password")
 
 # Options keys.
 OPT_SCAN_INTERVAL = "scan_interval"
+OPT_SLOW_INTERVAL = "slow_interval"
 OPT_PROTECTED_PORTS = "protected_ports"
 
 DEFAULT_USERNAME = "admin"
@@ -35,6 +39,10 @@ MAX_CREDENTIAL_LENGTH = 16
 DEFAULT_SCAN_INTERVAL = 30
 MIN_SCAN_INTERVAL = 10
 MAX_SCAN_INTERVAL = 600
+# Refresh of the identity and System Config pages, in minutes.
+DEFAULT_SLOW_INTERVAL = 10
+MIN_SLOW_INTERVAL = 5
+MAX_SLOW_INTERVAL = 1440
 BACKOFF_BASE_SECONDS = 10
 MAX_BACKOFF_SECONDS = 300
 DEGRADED_AFTER_FAILURES = 3

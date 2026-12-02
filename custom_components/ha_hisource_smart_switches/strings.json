@@ -2,31 +2,23 @@
   "config": {
     "step": {
       "user": {
-        "title": "Add a HiSource switch",
-        "description": "Enter the address and login of the switch. The switch limits the number of open sessions and sends the login over plain HTTP unless you enable SSL. Use an isolated management network.",
+        "title": "Connect to your HiSource switch",
+        "description": "Enter the address and login of the switch. The switch limits the number of open sessions. If Use SSL is off, the password is sent unencrypted over your network, so use an isolated management network. The password is stored encrypted.",
         "data": {
           "host": "Host",
           "port": "Port",
           "username": "User name",
           "password": "Password",
-          "ssl": "Use secure endpoint (SSL)"
+          "ssl": "Use SSL",
+          "verify_ssl": "Verify SSL certificate"
         },
         "data_description": {
-          "host": "Host name, IP address or the full http(s):// URL of the switch.",
-          "port": "Leave empty for 80 (443 with SSL).",
+          "host": "IP address, host name or the full http(s):// URL of the switch, for example 192.168.1.20.",
+          "port": "Leave empty to use 443 with SSL or 80 without. Common alternatives are 8443.",
           "username": "Login user name, at most 16 characters.",
           "password": "Login password, at most 16 characters.",
-          "ssl": "Connect over HTTPS. The S21-5G itself only serves HTTP."
-        }
-      },
-      "tls": {
-        "title": "Certificate check",
-        "description": "Turning the check off accepts any certificate and raises a repair issue.",
-        "data": {
-          "verify_ssl": "Verify the SSL certificate"
-        },
-        "data_description": {
-          "verify_ssl": "Reject switches with an untrusted or mismatched certificate."
+          "ssl": "Connect over HTTPS. Off by default because the S21-5G itself only serves HTTP; switch it on when a proxy with HTTPS is in front of the switch.",
+          "verify_ssl": "Check the certificate of the HTTPS endpoint. On by default; turn it off only for a self-signed certificate, which raises a repair issue. Only used with Use SSL."
         }
       },
       "area": {
@@ -50,21 +42,21 @@
         }
       },
       "reconfigure": {
-        "title": "Change connection",
-        "description": "The switch must keep the same MAC address. Enter the password again.",
+        "title": "Reconfigure your HiSource switch",
+        "description": "Change how Home Assistant connects. The switch must keep the same MAC address. Leave the password empty to keep the stored one.",
         "data": {
           "host": "Host",
           "port": "Port",
-          "ssl": "Use secure endpoint (SSL)",
-          "verify_ssl": "Verify the SSL certificate",
-          "password": "Password"
+          "password": "Password",
+          "ssl": "Use SSL",
+          "verify_ssl": "Verify SSL certificate"
         },
         "data_description": {
-          "host": "Host name, IP address or the full http(s):// URL of the switch.",
-          "port": "Port of the web interface.",
+          "host": "IP address, host name or the full http(s):// URL of the switch.",
+          "port": "Port of the web interface. Leave empty to use 443 with SSL or 80 without.",
+          "password": "Leave empty to keep the current password. Enter it again when you change the host, port or SSL setting.",
           "ssl": "Connect over HTTPS.",
-          "verify_ssl": "Reject untrusted certificates. Only used with SSL.",
-          "password": "Login password, at most 16 characters."
+          "verify_ssl": "Check the HTTPS certificate. Only used with Use SSL."
         }
       }
     },
@@ -76,9 +68,14 @@
       "unsupported_device": "This device does not look like a supported HiSource switch.",
       "invalid_host": "Enter a valid host name or IP address (not a loopback or link-local address).",
       "invalid_input": "The port must be 1 to 65535 and the user name and password 1 to 16 characters.",
-      "unknown": "Unexpected error."
+      "unknown": "Unexpected error.",
+      "password_required": "Enter the password again when you change the host, port or SSL setting."
     },
     "abort": {
+      "already_configured": "This switch is already set up.",
+      "unique_id_mismatch": "The address belongs to a different switch than the one being changed.",
+      "reauth_successful": "Re-authentication was successful.",
+      "reconfigure_successful": "Reconfiguration was successful.",
       "secret_unavailable": "The stored login cannot be read. Remove and add the switch again."
     }
   },
@@ -86,13 +83,39 @@
     "step": {
       "init": {
         "title": "HiSource options",
-        "data": {
-          "scan_interval": "Refresh interval (seconds)",
-          "protected_ports": "Protected ports"
-        },
-        "data_description": {
-          "scan_interval": "10 to 600 seconds.",
-          "protected_ports": "Ports that can never be disabled, for example the uplink."
+        "sections": {
+          "refresh": {
+            "name": "Refresh",
+            "description": "How often Home Assistant asks your switch for new data.",
+            "data": {
+              "scan_interval": "Status refresh (seconds)",
+              "slow_interval": "System data refresh (minutes)"
+            },
+            "data_description": {
+              "scan_interval": "Port configuration, link status and counters (10-600).",
+              "slow_interval": "Identity, firmware and the System Config pages. Only one page is read per status refresh, so the real cycle can be longer (5-1440)."
+            }
+          },
+          "ports": {
+            "name": "Ports",
+            "description": "Protect ports from being switched off by mistake.",
+            "data": {
+              "protected_ports": "Protected ports"
+            },
+            "data_description": {
+              "protected_ports": "Ports that can never be disabled, for example the uplink."
+            }
+          },
+          "device": {
+            "name": "Device",
+            "description": "Choose the area of the switch. Clear it to remove the switch from its area.",
+            "data": {
+              "area_id": "Area"
+            },
+            "data_description": {
+              "area_id": "Area of the switch."
+            }
+          }
         }
       }
     }

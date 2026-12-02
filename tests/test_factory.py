@@ -25,3 +25,13 @@ async def test_create_adapter_uses_dedicated_session_without_cookie_jar(
     assert isinstance(session.cookie_jar, aiohttp.DummyCookieJar)
     await adapter.async_close()
     assert session.closed
+
+
+async def test_create_adapter_passes_the_slow_interval(hass: HomeAssistant) -> None:
+    """The slow-page age defaults to ten minutes and can be set per switch."""
+    default = create_adapter(hass, SETTINGS)
+    custom = create_adapter(hass, SETTINGS, 1800)
+    assert default._slow_seconds == 600  # type: ignore[attr-defined]  # noqa: SLF001
+    assert custom._slow_seconds == 1800  # type: ignore[attr-defined]  # noqa: SLF001
+    await default.async_close()
+    await custom.async_close()

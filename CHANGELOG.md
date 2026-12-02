@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-02
+
+### Added
+
+- Added the `slow_interval` option (`OPT_SLOW_INTERVAL` in `const.py`) for the System data refresh of the identity and System Config pages, 5 to 1440 minutes with a default of 10, passed through `__init__.py` and `application/factory.py` to `infrastructure/adapter.py`
+- Added a collapsible Refresh section (status refresh in seconds, system data refresh in minutes), a Ports section and a Device section with an area selector to the options page in `config_flow.py`
+- Added an optional password to the reconfigure page; an empty password keeps the stored one, and a changed host, port or SSL setting returns the `password_required` error
+- Added the `certificate_verification` audit record when a switch is set up or reconfigured with SSL on and verification off
+- Added the `password_required` error and the `already_configured`, `unique_id_mismatch`, `reauth_successful` and `reconfigure_successful` abort texts, and the Refresh, Ports and Device section texts, to `strings.json` and `translations/en.json`
+- Added `HISOURCE_VERIFY_SSL` support to `tools/live_readonly_check.py`
+- Added tests for the one-page setup form, reconfigure password handling, the sectioned options form, area assignment and the slow interval in `tests/test_config_flow.py`, `tests/test_system_config.py` and `tests/test_factory.py`
+
+### Changed
+
+- Updated the setup flow in `config_flow.py` to one connection page with host, port, user name, password, Use SSL and Verify SSL certificate, followed by the area page; the port is an optional number box and the password uses a password field
+- Updated the reconfigure page to the same fields as setup and to keep typed values after an error
+- Updated `infrastructure/adapter.py` so the identity and System Config pages age by the configured slow interval instead of a fixed 10 minutes
+- Updated `docs/requirements/product.requirements.instructions.md` (PRQ-ONB-01, PRQ-LCM-01, PRQ-LCM-03, PRQ-MON-01, PRQ-MON-03) and `quality_scale.yaml` for the new flows and intervals
+- Updated `README.md` features and configuration
+- Bumped version to `0.5.0` in `manifest.json`, `pyproject.toml` and the `README.md` badge
+
+### Removed
+
+- Removed the separate certificate check step (`tls`) and its texts; Verify SSL certificate is now on the connection page
+
+### Security
+
+- Updated `config_flow.py` so the stored password is never sent to a changed host, port or SSL setting without typing it again
+
 ## [0.4.1] - 2026-12-02
 
 ### Added
@@ -83,7 +112,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.4.1...v0.5.0
+[0.4.1]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.3.1...v0.4.0
 [0.3.1]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/nt-home/ha-hisource-smart-switches/releases/tag/v0.3.0
