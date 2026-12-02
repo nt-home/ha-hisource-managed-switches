@@ -582,3 +582,22 @@ async def test_diagnostics_lists_flags_only(
     text = str(data)
     for secret in ("192.0.2.", "aa:bb:cc", "SN0001", "255.255.255"):
         assert secret not in text
+
+
+@pytest.mark.usefixtures("socket_enabled")
+@pytest.mark.parametrize(
+    ("elapsed", "reads"), [(299, 0), (301, 1)], ids=["fresh", "expired"]
+)
+async def test_slow_interval_sets_the_age_of_slow_pages(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch, elapsed: int, reads: int
+) -> None:
+    """The configured seconds decide when a slow page and the identity age out."""
+    base, emulator = rig
+    adapter = HiSourceAdapter(base._client, slow_seconds=300)  # noqa: SLF001
+    await adapter.async_fetch()
+    start = time.monotonic()
+    monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: start + elapsed))
+    emulator.requests.clear()
+    await adapter.async_fetch()
+    assert len(_section_calls(emulator)) == reads
+    assert emulator.paths().count(mod.PATH_SYSTEM_INFO) == reads

@@ -33,7 +33,6 @@ if TYPE_CHECKING:
 
 _LOGGER = logging.getLogger(__name__)
 
-IDENTITY_MAX_AGE_SECONDS = 600
 SECTION_MAX_AGE_SECONDS = 600
 SECTION_RETRY_SECONDS = 120
 # After the first refresh (setup) at most one System Config page is read per
@@ -76,9 +75,12 @@ def port_mask(ports: Collection[int], count: int) -> int:
 class HiSourceAdapter:
     """Switch access for one S21 device."""
 
-    def __init__(self, client: HiSourceClient) -> None:
-        """Wrap a client."""
+    def __init__(
+        self, client: HiSourceClient, slow_seconds: int = SECTION_MAX_AGE_SECONDS
+    ) -> None:
+        """Wrap a client; the identity and System Config pages age ``slow_seconds``."""
         self._client = client
+        self._slow_seconds = slow_seconds
         self._identity: DeviceIdentity | None = None
         self._identity_at = 0.0
         self._sections: dict[str, Any] = {}
@@ -88,7 +90,7 @@ class HiSourceAdapter:
     async def async_get_identity(self) -> DeviceIdentity:
         """Return the identity, fetching it when missing or older than 10 minutes."""
         now = time.monotonic()
-        if self._identity is None or now - self._identity_at > IDENTITY_MAX_AGE_SECONDS:
+        if self._identity is None or now - self._identity_at > self._slow_seconds:
             self._identity = parse_system_info(
                 await self._client.request(PATH_SYSTEM_INFO)
             )
@@ -134,7 +136,7 @@ class HiSourceAdapter:
                 self._section_due[name] = time.monotonic() + SECTION_RETRY_SECONDS
                 return
             else:
-                self._section_due[name] = time.monotonic() + SECTION_MAX_AGE_SECONDS
+                self._section_due[name] = time.monotonic() + self._slow_seconds
 
     def _system_settings(self) -> SystemSettings:
         loop = self._sections.get("loop")

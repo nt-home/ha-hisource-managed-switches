@@ -4,27 +4,33 @@ from __future__ import annotations
 
 from dataclasses import replace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
+import probatio
 import pytest
 from homeassistant.config_entries import SOURCE_USER, ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.data_entry_flow import FlowResultType, InvalidData
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_hisource_smart_switches.application.credentials import (
     async_decrypt_settings,
 )
+from custom_components.ha_hisource_smart_switches.config_flow import _port_value
 from custom_components.ha_hisource_smart_switches.const import DOMAIN
 from custom_components.ha_hisource_smart_switches.domain.errors import (
     CannotConnectError,
     CertificateError,
     DeviceError,
     InvalidAuthError,
+    InvalidInputError,
     MaxSessionsError,
     ParseError,
 )
-from tests.conftest import HOST, IDENTITY, MAC, PASSWORD, make_snapshot
+from tests.conftest import HOST, IDENTITY, MAC, PASSWORD, PKG, make_snapshot
 
 HOST_B = "switch-b.example.invalid"
 USER_INPUT: dict[str, Any] = {
@@ -32,6 +38,7 @@ USER_INPUT: dict[str, Any] = {
     "username": "admin",
     "password": PASSWORD,
     "ssl": False,
+    "verify_ssl": True,
 }
 
 ERRORS: list[tuple[Exception, str]] = [
@@ -79,16 +86,17 @@ async def test_user_flow_http(hass: HomeAssistant, fake_port: MagicMock) -> None
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
-async def test_user_flow_https_tls_step(hass: HomeAssistant) -> None:
+async def test_user_flow_https_on_one_page(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """SSL and certificate verification are chosen on the connection page."""
+    caplog.set_level("INFO")
     result = await _start(hass)
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {**USER_INPUT, "ssl": True}
-    )
-    assert result["step_id"] == "tls"
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"verify_ssl": False}
+        result["flow_id"], {**USER_INPUT, "ssl": True, "verify_ssl": False}
     )
     assert result["step_id"] == "area"
+    assert "event=certificate_verification outcome=disabled" in caplog.text
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"area_id": "living_room"}
     )
@@ -98,6 +106,62 @@ async def test_user_flow_https_tls_step(hass: HomeAssistant) -> None:
     assert settings.port == 443
     assert settings.ssl is True
     assert settings.verify_ssl is False
+
+
+@pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
+async def test_user_flow_verified_https_is_not_audited_as_bypass(
+    hass: HomeAssistant, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Verified HTTPS and plain HTTP raise no certificate bypass record."""
+    caplog.set_level("INFO")
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, "ssl": True, "verify_ssl": True}
+    )
+    assert result["step_id"] == "area"
+    assert "certificate_verification" not in caplog.text
+
+
+@pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
+async def test_user_form_is_one_page_in_velop_order(hass: HomeAssistant) -> None:
+    """Host, port, user name, password and both toggles share one form."""
+    result = await _start(hass)
+    assert result["step_id"] == "user"
+    schema = result["data_schema"]
+    assert [str(key) for key in schema.schema] == [
+        "host",
+        "port",
+        "username",
+        "password",
+        "ssl",
+        "verify_ssl",
+    ]
+    keys = {str(key): key for key in schema.schema}
+    assert keys["port"].default is probatio.UNDEFINED
+    assert keys["ssl"].default() is False
+    assert keys["verify_ssl"].default() is True
+
+
+@pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
+async def test_user_form_never_echoes_the_password(
+    hass: HomeAssistant, fake_port: MagicMock
+) -> None:
+    """A failed submit keeps the typed values but not the password."""
+    fake_port.async_get_identity.side_effect = InvalidAuthError()
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, "port": 8080}
+    )
+    assert result["errors"] == {"base": "invalid_auth"}
+    suggested = {
+        str(key): key.description["suggested_value"]
+        for key in result["data_schema"].schema
+        if key.description
+    }
+    assert suggested["host"] == HOST
+    assert suggested["port"] == 8080
+    assert "password" not in suggested
+    assert PASSWORD not in repr(result)
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
@@ -135,17 +199,22 @@ async def test_user_flow_errors_then_recover(
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
-async def test_tls_step_error(hass: HomeAssistant, fake_port: MagicMock) -> None:
+async def test_certificate_error_stays_on_the_connection_page(
+    hass: HomeAssistant, fake_port: MagicMock
+) -> None:
+    """A certificate failure re-shows the page so verification can be turned off."""
     fake_port.async_get_identity.side_effect = CertificateError()
     result = await _start(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**USER_INPUT, "ssl": True}
     )
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"verify_ssl": True}
-    )
-    assert result["step_id"] == "tls"
+    assert result["step_id"] == "user"
     assert result["errors"] == {"base": "certificate_error"}
+    fake_port.async_get_identity.side_effect = None
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, "ssl": True, "verify_ssl": False}
+    )
+    assert result["step_id"] == "area"
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
@@ -158,7 +227,7 @@ async def test_tls_step_error(hass: HomeAssistant, fake_port: MagicMock) -> None
         ({"host": "   "}, "invalid_host"),
         ({"password": "x" * 17}, "invalid_input"),
         ({"password": ""}, "invalid_input"),
-        ({"port": 70000}, "invalid_input"),
+        ({"port": 80.5}, "invalid_input"),
     ],
 )
 async def test_user_flow_invalid_values(
@@ -170,6 +239,28 @@ async def test_user_flow_invalid_values(
     )
     assert result["errors"] == {"base": key}
     fake_port.async_get_identity.assert_not_awaited()
+
+
+@pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
+@pytest.mark.parametrize("port", [0, 65536, 70000])
+async def test_port_outside_range_is_rejected_by_the_form(
+    hass: HomeAssistant, port: int
+) -> None:
+    """The number box refuses ports outside 1 to 65535 before any request."""
+    result = await _start(hass)
+    with pytest.raises(InvalidData):
+        await hass.config_entries.flow.async_configure(
+            result["flow_id"], {**USER_INPUT, "port": port}
+        )
+
+
+def test_port_value_helper() -> None:
+    """An empty box means the default port; a fractional port is invalid."""
+    assert _port_value("") is None
+    assert _port_value(None) is None
+    assert _port_value(8080.0) == 8080
+    with pytest.raises(InvalidInputError):
+        _port_value(80.5)
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
@@ -316,7 +407,129 @@ async def test_reconfigure_secret_unavailable(
     assert result["reason"] == "secret_unavailable"
 
 
+@pytest.mark.usefixtures("mock_adapter")
+async def test_reconfigure_empty_password_keeps_the_stored_one(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """The same address with an empty password reuses the stored password."""
+    mock_entry.add_to_hass(hass)
+    result = await mock_entry.start_reconfigure_flow(hass)
+    suggested = {
+        str(key): key.description["suggested_value"]
+        for key in result["data_schema"].schema
+        if key.description
+    }
+    assert suggested == {
+        "host": HOST,
+        "port": 80,
+        "ssl": False,
+        "verify_ssl": True,
+    }
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"host": HOST, "port": 80, "ssl": False, "verify_ssl": True}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    settings = await async_decrypt_settings(hass, mock_entry.data)
+    assert settings.password == PASSWORD
+    assert settings.host == HOST
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_reconfigure_toggle_only_keeps_the_stored_password(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """Changing only the verification toggle needs no new password."""
+    mock_entry.add_to_hass(hass)
+    result = await mock_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"host": HOST, "port": 80, "ssl": False, "verify_ssl": False, "password": ""},
+    )
+    assert result["reason"] == "reconfigure_successful"
+    settings = await async_decrypt_settings(hass, mock_entry.data)
+    assert settings.verify_ssl is False
+    assert settings.password == PASSWORD
+
+
+@pytest.mark.usefixtures("mock_adapter")
+@pytest.mark.parametrize(
+    "change",
+    [{"host": HOST_B}, {"port": 8080}, {"ssl": True}],
+    ids=["host", "port", "ssl"],
+)
+async def test_reconfigure_new_address_needs_the_password_again(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    fake_port: MagicMock,
+    change: dict[str, Any],
+) -> None:
+    """The stored password is never sent to a changed address unprompted."""
+    mock_entry.add_to_hass(hass)
+    base = {"host": HOST, "port": 80, "ssl": False, "verify_ssl": True}
+    result = await mock_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**base, **change}
+    )
+    assert result["errors"] == {"base": "password_required"}
+    fake_port.async_get_identity.assert_not_awaited()
+    suggested = {
+        str(key): key.description["suggested_value"]
+        for key in result["data_schema"].schema
+        if key.description
+    }
+    assert "password" not in suggested
+    for key, value in change.items():
+        assert suggested[key] == value
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**base, **change, "password": "typed-pass"}
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert (
+        await async_decrypt_settings(hass, mock_entry.data)
+    ).password == "typed-pass"
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_reconfigure_empty_port_uses_the_default(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """An empty port means 443 when SSL is on."""
+    mock_entry.add_to_hass(hass)
+    result = await mock_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"host": HOST, "ssl": True, "verify_ssl": True, "password": "typed-pass"},
+    )
+    assert result["reason"] == "reconfigure_successful"
+    settings = await async_decrypt_settings(hass, mock_entry.data)
+    assert (settings.port, settings.ssl) == (443, True)
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_reconfigure_certificate_bypass_is_audited(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Turning verification off on an SSL switch leaves an audit record."""
+    caplog.set_level("INFO")
+    mock_entry.add_to_hass(hass)
+    result = await mock_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {**RECONF, "host": HOST, "port": 443, "ssl": True, "verify_ssl": False},
+    )
+    assert result["reason"] == "reconfigure_successful"
+    assert "event=certificate_verification outcome=disabled" in caplog.text
+
+
 # --- options --------------------------------------------------------------
+
+
+def _section_keys(result: Any) -> dict[str, dict[str, Any]]:
+    """Return {section: {field: schema key}} of an options form."""
+    return {
+        str(name): {str(key): key for key in section.schema.schema}
+        for name, section in result["data_schema"].schema.items()
+    }
 
 
 @pytest.mark.usefixtures("mock_adapter")
@@ -326,30 +539,182 @@ async def test_options_not_loaded(
     mock_entry.add_to_hass(hass)
     result = await hass.config_entries.options.async_init(mock_entry.entry_id)
     assert result["type"] is FlowResultType.FORM
-    assert result["data_schema"] is not None
-    selector = result["data_schema"].schema["protected_ports"]
+    # The switch device exists only once the entry has loaded.
+    assert list(_section_keys(result)) == ["refresh", "ports"]
+    ports = result["data_schema"].schema["ports"].schema.schema
+    selector = next(iter(ports.values()))
     assert len(selector.config["options"]) == 8
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"scan_interval": 45, "protected_ports": ["1"]}
+        result["flow_id"],
+        {
+            "refresh": {"scan_interval": 45, "slow_interval": 20},
+            "ports": {"protected_ports": ["1"]},
+        },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
-    assert mock_entry.options["scan_interval"] == 45
+    assert mock_entry.options == {
+        "scan_interval": 45,
+        "slow_interval": 20,
+        "protected_ports": ["1"],
+    }
 
 
 @pytest.mark.usefixtures("mock_adapter")
-async def test_options_loaded_uses_port_count(
+async def test_options_refresh_section_defaults_and_bounds(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """The Refresh section holds seconds and minutes boxes with the defaults."""
+    mock_entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    keys = _section_keys(result)["refresh"]
+    assert keys["scan_interval"].default() == 30
+    assert keys["slow_interval"].default() == 10
+    refresh = result["data_schema"].schema["refresh"].schema.schema
+    seconds, minutes = refresh[keys["scan_interval"]], refresh[keys["slow_interval"]]
+    assert (seconds.config["min"], seconds.config["max"]) == (10, 600)
+    assert seconds.config["unit_of_measurement"] == "s"
+    assert (minutes.config["min"], minutes.config["max"]) == (5, 1440)
+    assert minutes.config["unit_of_measurement"] == "min"
+    assert result["data_schema"].schema["refresh"].options == {"collapsed": False}
+
+
+@pytest.mark.usefixtures("mock_adapter")
+@pytest.mark.parametrize(
+    "refresh",
+    [
+        {"scan_interval": 9, "slow_interval": 10},
+        {"scan_interval": 601, "slow_interval": 10},
+        {"scan_interval": 30, "slow_interval": 4},
+        {"scan_interval": 30, "slow_interval": 1441},
+    ],
+)
+async def test_options_refresh_out_of_range_is_rejected(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, refresh: dict[str, int]
+) -> None:
+    mock_entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    with pytest.raises(InvalidData):
+        await hass.config_entries.options.async_configure(
+            result["flow_id"],
+            {"refresh": refresh, "ports": {"protected_ports": []}},
+        )
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_options_stored_values_are_the_form_defaults(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """The form opens on the saved options, flat keys mapped into sections."""
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_entry,
+        options={"scan_interval": 45, "slow_interval": 60, "protected_ports": ["2"]},
+    )
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    keys = _section_keys(result)
+    assert keys["refresh"]["scan_interval"].default() == 45
+    assert keys["refresh"]["slow_interval"].default() == 60
+    assert keys["ports"]["protected_ports"].default() == ["2"]
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_options_loaded_uses_port_count_and_assigns_the_area(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    fake_port: MagicMock,
+) -> None:
+    fake_port.async_fetch = AsyncMock(return_value=make_snapshot())
+    await _loaded(hass, mock_entry)
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    assert list(_section_keys(result)) == ["refresh", "ports", "device"]
+    ports = result["data_schema"].schema["ports"].schema.schema
+    selector = next(iter(ports.values()))
+    assert selector.config["options"] == ["1", "2", "3", "4", "5"]
+    area = ar.async_get(hass).async_create("Dining room")
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "refresh": {"scan_interval": 20, "slow_interval": 15},
+            "ports": {"protected_ports": ["5"]},
+            "device": {"area_id": area.id},
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    await hass.async_block_till_done()
+    assert mock_entry.state is ConfigEntryState.LOADED
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, MAC), mock_entry.entry_id
+    )
+    assert device is not None
+    assert device.area_id == area.id
+    assert mock_entry.runtime_data.update_interval.total_seconds() == 20
+    # The form now offers the current area as a suggestion and allows clearing it.
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    device_key = _section_keys(result)["device"]["area_id"]
+    assert device_key.description == {"suggested_value": area.id}
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "refresh": {"scan_interval": 20, "slow_interval": 15},
+            "ports": {"protected_ports": ["5"]},
+            "device": {},
+        },
+    )
+    await hass.async_block_till_done()
+    device = dr.async_get(hass).async_get_device_by_identifier(
+        (DOMAIN, MAC), mock_entry.entry_id
+    )
+    assert device is not None
+    assert device.area_id is None
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_options_unchanged_area_is_left_alone(
     hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock
 ) -> None:
     fake_port.async_fetch = AsyncMock(return_value=make_snapshot())
     await _loaded(hass, mock_entry)
     result = await hass.config_entries.options.async_init(mock_entry.entry_id)
-    assert result["data_schema"] is not None
-    selector = result["data_schema"].schema["protected_ports"]
-    assert selector.config["options"] == ["1", "2", "3", "4", "5"]
     result = await hass.config_entries.options.async_configure(
-        result["flow_id"], {"scan_interval": 20, "protected_ports": ["5"]}
+        result["flow_id"],
+        {
+            "refresh": {"scan_interval": 30, "slow_interval": 10},
+            "ports": {},
+            "device": {},
+        },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert result["data"]["protected_ports"] == []
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_slow_interval_option_reaches_the_adapter(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """The saved minutes are handed to the adapter as seconds at setup."""
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(mock_entry, options={"slow_interval": 25})
+    with patch(f"{PKG}.create_adapter", return_value=MagicMock()) as factory:
+        factory.return_value.async_get_identity = AsyncMock(return_value=IDENTITY)
+        factory.return_value.async_fetch = AsyncMock(return_value=make_snapshot())
+        assert await hass.config_entries.async_setup(mock_entry.entry_id)
+        await hass.async_block_till_done()
+    assert mock_entry.state is ConfigEntryState.LOADED
+    assert factory.call_args.args[2] == 25 * 60
+
+
+async def test_options_form_serialises_for_the_frontend(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """Every top-level field is a collapsible section the frontend can draw."""
+    with patch(f"{PKG}.create_adapter", return_value=fake_port):
+        await _loaded(hass, mock_entry)
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    fields = probatio.to_field_list(
+        result["data_schema"], custom_serializer=cv.custom_serializer
+    )
+    assert [f["name"] for f in fields] == ["refresh", "ports", "device"]
+    assert all(f["type"] == "expandable" for f in fields)
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
@@ -374,15 +739,11 @@ async def test_user_flow_accepts_url(
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**USER_INPUT, "host": url, "ssl": ssl_field}
     )
-    if ssl:
-        assert result["step_id"] == "tls"
-        result = await hass.config_entries.flow.async_configure(
-            result["flow_id"], {"verify_ssl": True}
-        )
     assert result["step_id"] == "area"
     result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
     settings = await async_decrypt_settings(hass, result["data"])
     assert (settings.host, settings.port, settings.ssl) == (host, port, ssl)
+    assert settings.verify_ssl is True
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")

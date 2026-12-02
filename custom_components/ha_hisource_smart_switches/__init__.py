@@ -16,7 +16,13 @@ from .application.credentials import (
 )
 from .application.factory import create_adapter
 from .application.issues import sync_certificate_issue
-from .const import CONF_AREA_ID, DOMAIN, PLATFORMS
+from .const import (
+    CONF_AREA_ID,
+    DEFAULT_SLOW_INTERVAL,
+    DOMAIN,
+    OPT_SLOW_INTERVAL,
+    PLATFORMS,
+)
 from .coordinator import HiSourceConfigEntry, HiSourceCoordinator
 from .domain.errors import (
     CertificateError,
@@ -55,7 +61,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> 
         raise ConfigEntryAuthFailed(
             translation_domain=DOMAIN, translation_key="secret_unavailable"
         ) from exc
-    client = create_adapter(hass, settings)
+    slow_minutes = int(entry.options.get(OPT_SLOW_INTERVAL, DEFAULT_SLOW_INTERVAL))
+    client = create_adapter(hass, settings, slow_minutes * 60)
     del settings
     entry.async_on_unload(client.async_close)
     try:

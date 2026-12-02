@@ -1,5 +1,5 @@
 # HiSource Smart Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-0.4.1-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-smart-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-0.5.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-smart-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, System Information and System Config diagnostics, reboot and counter-reset buttons, and automation events.
 
@@ -20,6 +20,8 @@ Home Assistant custom integration that monitors and controls HiSource S21 manage
 - Reports port configuration: configured speed, duplex and flow control, trunk group, loop state, ingress and egress speed limit, storm suppression and EEE.
 - Reports System Config: Port Isolate (VLAN mode), Loop Prevention, Jumbo Frame, port mirroring, Cloud Connection and DHCP client.
 - Provides reboot and clear-counter buttons and port and device events for automations.
+- Sets up a switch on one connection page (host, port, user name, password, Use SSL, Verify SSL certificate) and then asks for an area.
+- Reconfigures the connection and sets the refresh intervals, protected ports and area on one options page with collapsible sections.
 
 ## Prerequisites
 
@@ -41,10 +43,19 @@ pip install -r requirements_test.txt
 
 The integration is configured through the Home Assistant user interface (config flow). No environment variables are used.
 
-- Setup asks for the host, port, user name, password, and whether to use SSL. The host field accepts a host name, an IP address or a full URL such as `https://switch.example.org`; a URL sets SSL and the port (443 for `https`, 80 for `http`).
+- **Setup** is one page with these fields: Host, Port, User name, Password, Use SSL and Verify SSL certificate. After the switch is validated, a second page asks for an area (optional).
+  - Host accepts a host name, an IP address or a full URL such as `https://switch.example.org`; a URL sets SSL and the port (443 for `https`, 80 for `http`).
+  - Port is optional; leave it empty to use 80 (443 with SSL).
+  - User name defaults to `admin`. User name and password are at most 16 characters.
+  - Use SSL is off by default. Verify SSL certificate is on by default and is used only with Use SSL; turning it off raises a repair issue.
+- **Reconfigure** (Devices & services, the switch, Reconfigure) shows the same fields except the user name. Leave the password empty to keep the stored one; enter it again when you change the host, port or SSL setting. The switch must keep the same MAC address.
+- **Options** (Configure) is one page with collapsible sections. Saving reloads the switch.
+  - Refresh, Status refresh: port configuration, link status and counters, 10 to 600 seconds, default 30 (`scan_interval`).
+  - Refresh, System data refresh: identity, firmware and the System Config pages, 5 to 1440 minutes, default 10 (`slow_interval`). One page is read per status refresh, so a long cycle can be longer than this value.
+  - Ports, Protected ports: ports that can never be disabled (`protected_ports`).
+  - Device, Area: the area of the switch; clear it to remove the switch from its area.
 - The switch web interface serves HTTP only. To use HTTPS, put a TLS-terminating reverse proxy in front of it. The switch drops a `POST` whose header names are lower case (`content-length`), so HAProxy needs `h1-case-adjust` mappings for the common headers (global) and `option h1-case-adjust-bogus-server` (backend); otherwise login fails with a connection error (`HTTP 502`).
-- Options: refresh interval (`scan_interval`, 10 to 600 seconds, default 30) and `protected_ports`.
-- System Config pages are read once at setup, then one page per refresh, each at most every 10 minutes. All reads are read-only.
+- All System Config reads are read-only.
 - Configuration entities are diagnostic. The MAC address, network addresses, per-port configuration, speed limit and storm entities are disabled by default; enable them in the entity settings.
 - Configuration files: `custom_components/ha_hisource_smart_switches/manifest.json`, `hacs.json`, `pyproject.toml`.
 

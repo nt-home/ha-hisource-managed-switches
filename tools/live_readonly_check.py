@@ -8,7 +8,8 @@ environment or a hidden prompt and is never printed.
         .venv/bin/python tools/live_readonly_check.py
 
 ``HISOURCE_URL`` takes a host or an http(s) URL (a bare host means HTTP on port
-80); ``HISOURCE_HOST`` is the older spelling. Failures print the error type and
+80); ``HISOURCE_HOST`` is the older spelling. ``HISOURCE_VERIFY_SSL=0`` turns the
+certificate check off for a self-signed certificate. Failures print the error type and
 its cause, never the password.
 """
 
@@ -53,10 +54,13 @@ async def main() -> int:
     password = os.environ.get("HISOURCE_PASSWORD") or getpass.getpass(
         f"Password for {user}@{host}: "
     )
-    settings = ConnectionSettings(host, port, user, password, ssl, True)
+    verify = os.environ.get("HISOURCE_VERIFY_SSL", "1") != "0"
+    settings = ConnectionSettings(host, port, user, password, ssl, verify)
     session = aiohttp.ClientSession(
         cookie_jar=aiohttp.DummyCookieJar(),
-        connector=aiohttp.TCPConnector(resolver=aiohttp.ThreadedResolver()),
+        connector=aiohttp.TCPConnector(
+            resolver=aiohttp.ThreadedResolver(), ssl=None if verify else False
+        ),
     )
     adapter = HiSourceAdapter(HiSourceClient(session, settings))
     try:

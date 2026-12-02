@@ -5,7 +5,7 @@ rules:
     comment: services registered in async_setup
   appropriate-polling:
     status: done
-    comment: 30 s default, 10-600 s option
+    comment: 30 s status refresh (10-600 s option); identity and System Config pages every 10 min by default (5-1440 min option)
   brands:
     status: done
     comment: brand/icon.png

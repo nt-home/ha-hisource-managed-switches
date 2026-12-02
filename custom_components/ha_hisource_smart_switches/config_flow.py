@@ -13,11 +13,20 @@ from homeassistant.config_entries import (
     OptionsFlowWithReload,
 )
 from homeassistant.const import CONF_HOST, CONF_PASSWORD, CONF_PORT, CONF_USERNAME
+from homeassistant.data_entry_flow import section
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.selector import (
     AreaSelector,
+    BooleanSelector,
+    NumberSelector,
+    NumberSelectorConfig,
+    NumberSelectorMode,
     SelectSelector,
     SelectSelectorConfig,
     SelectSelectorMode,
+    TextSelector,
+    TextSelectorConfig,
+    TextSelectorType,
 )
 
 from .application.audit import audit
@@ -34,14 +43,21 @@ from .const import (
     DEFAULT_PORT_HTTP,
     DEFAULT_PORT_HTTPS,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_SLOW_INTERVAL,
     DEFAULT_SSL,
     DEFAULT_USERNAME,
     DEFAULT_VERIFY_SSL,
     DOMAIN,
     MAX_SCAN_INTERVAL,
+    MAX_SLOW_INTERVAL,
     MIN_SCAN_INTERVAL,
+    MIN_SLOW_INTERVAL,
     OPT_PROTECTED_PORTS,
     OPT_SCAN_INTERVAL,
+    OPT_SLOW_INTERVAL,
+    SECTION_DEVICE,
+    SECTION_PORTS,
+    SECTION_REFRESH,
 )
 from .domain.errors import (
     CannotConnectError,
@@ -53,7 +69,7 @@ from .domain.errors import (
     MaxSessionsError,
     UnsupportedDeviceError,
 )
-from .domain.models import ConnectionSettings
+from .domain.models import ConnectionSettings, DeviceIdentity
 from .domain.validation import parse_endpoint, validate_host
 
 if TYPE_CHECKING:
@@ -61,29 +77,56 @@ if TYPE_CHECKING:
 
     from .coordinator import HiSourceConfigEntry
 
+_PASSWORD = TextSelector(
+    TextSelectorConfig(type=TextSelectorType.PASSWORD, autocomplete="current-password")
+)
+_PORT = NumberSelector(
+    NumberSelectorConfig(min=1, max=65535, step=1, mode=NumberSelectorMode.BOX)
+)
+_SECONDS = NumberSelector(
+    NumberSelectorConfig(
+        min=MIN_SCAN_INTERVAL,
+        max=MAX_SCAN_INTERVAL,
+        step=1,
+        unit_of_measurement="s",
+        mode=NumberSelectorMode.BOX,
+    )
+)
+_MINUTES = NumberSelector(
+    NumberSelectorConfig(
+        min=MIN_SLOW_INTERVAL,
+        max=MAX_SLOW_INTERVAL,
+        step=1,
+        unit_of_measurement="min",
+        mode=NumberSelectorMode.BOX,
+    )
+)
+
+# One page: address, login and both TLS toggles (the port is optional).
 USER_SCHEMA = probatio.Schema(
     {
-        probatio.Required(CONF_HOST): str,
-        probatio.Optional(CONF_PORT): int,
-        probatio.Required(CONF_USERNAME, default=DEFAULT_USERNAME): str,
-        probatio.Required(probatio.Secret(CONF_PASSWORD)): str,
-        probatio.Required(CONF_SSL, default=DEFAULT_SSL): bool,
+        probatio.Required(CONF_HOST): TextSelector(),
+        probatio.Optional(CONF_PORT): _PORT,
+        probatio.Required(CONF_USERNAME, default=DEFAULT_USERNAME): TextSelector(),
+        probatio.Required(probatio.Secret(CONF_PASSWORD)): _PASSWORD,
+        probatio.Required(CONF_SSL, default=DEFAULT_SSL): BooleanSelector(),
+        probatio.Required(
+            CONF_VERIFY_SSL, default=DEFAULT_VERIFY_SSL
+        ): BooleanSelector(),
     }
-)
-TLS_SCHEMA = probatio.Schema(
-    {probatio.Required(CONF_VERIFY_SSL, default=DEFAULT_VERIFY_SSL): bool}
 )
 AREA_SCHEMA = probatio.Schema({probatio.Optional(CONF_AREA_ID): AreaSelector()})
 REAUTH_SCHEMA = probatio.Schema(
-    {probatio.Required(probatio.Secret(CONF_PASSWORD)): str}
+    {probatio.Required(probatio.Secret(CONF_PASSWORD)): _PASSWORD}
 )
+# The setup fields again; an empty password keeps the stored one.
 RECONFIGURE_SCHEMA = probatio.Schema(
     {
-        probatio.Required(CONF_HOST): str,
-        probatio.Required(CONF_PORT): int,
-        probatio.Required(CONF_SSL): bool,
-        probatio.Required(CONF_VERIFY_SSL): bool,
-        probatio.Required(probatio.Secret(CONF_PASSWORD)): str,
+        probatio.Required(CONF_HOST): TextSelector(),
+        probatio.Optional(CONF_PORT): _PORT,
+        probatio.Optional(probatio.Secret(CONF_PASSWORD)): _PASSWORD,
+        probatio.Required(CONF_SSL): BooleanSelector(),
+        probatio.Required(CONF_VERIFY_SSL): BooleanSelector(),
     }
 )
 
@@ -109,6 +152,60 @@ def _default_port(ssl: bool, port: int | None) -> int:
     if port is not None:
         return port
     return DEFAULT_PORT_HTTPS if ssl else DEFAULT_PORT_HTTP
+
+
+def _port_value(raw: Any) -> int | None:
+    """Return the typed port, or None when the box was left empty."""
+    if raw is None or raw == "":
+        return None
+    port = int(raw)
+    if port != raw:
+        raise InvalidInputError("port")
+    return port
+
+
+def _settings_from_input(
+    user_input: Mapping[str, Any], username: str, password: str
+) -> ConnectionSettings:
+    """Build the connection settings from the shared connection form.
+
+    A URL in the host field decides the scheme and port; otherwise the form
+    fields do, and an empty port means 80 (443 with SSL).
+    """
+    endpoint = parse_endpoint(user_input[CONF_HOST])
+    ssl = endpoint.ssl if endpoint.ssl is not None else bool(user_input[CONF_SSL])
+    port = endpoint.port or _port_value(user_input.get(CONF_PORT))
+    return ConnectionSettings(
+        host=endpoint.host,
+        port=_default_port(ssl, port),
+        username=username,
+        password=password,
+        ssl=ssl,
+        verify_ssl=bool(user_input[CONF_VERIFY_SSL]),
+    )
+
+
+def _without_password(user_input: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """Return the input without the password, so a form never shows it again."""
+    if user_input is None:
+        return None
+    return {k: v for k, v in user_input.items() if k != CONF_PASSWORD}
+
+
+def _audit_certificate_bypass(
+    settings: ConnectionSettings, entry_id: str | None = None
+) -> None:
+    if settings.ssl and not settings.verify_ssl:
+        audit("certificate_verification", "disabled", entry_id)
+
+
+def _target_changed(settings: ConnectionSettings, current: ConnectionSettings) -> bool:
+    """Return True when the new settings point at another address or scheme."""
+    return (
+        settings.host.lower() != current.host.lower()
+        or settings.port != current.port
+        or settings.ssl != current.ssl
+    )
 
 
 class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
@@ -140,32 +237,16 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
-        """Ask for the connection details."""
+        """Ask for the address, login and TLS options on one page."""
         errors: dict[str, str] = {}
         if user_input is not None:
             try:
-                endpoint = parse_endpoint(user_input[CONF_HOST])
-            except InvalidHostError:
-                errors["base"] = "invalid_host"
+                settings = _settings_from_input(
+                    user_input, user_input[CONF_USERNAME], user_input[CONF_PASSWORD]
+                )
+            except DeviceError as exc:
+                errors["base"] = _error_key(exc)
             else:
-                # A URL decides the scheme and port; otherwise the form fields do.
-                ssl = (
-                    endpoint.ssl
-                    if endpoint.ssl is not None
-                    else bool(user_input[CONF_SSL])
-                )
-                port = endpoint.port or user_input.get(CONF_PORT)
-                settings = ConnectionSettings(
-                    host=endpoint.host,
-                    port=_default_port(ssl, port),
-                    username=user_input[CONF_USERNAME],
-                    password=user_input[CONF_PASSWORD],
-                    ssl=ssl,
-                    verify_ssl=DEFAULT_VERIFY_SSL,
-                )
-                if ssl:
-                    self._settings = settings
-                    return await self.async_step_tls()
                 result = await self._async_connect(settings)
                 if isinstance(result, str):
                     errors["base"] = result
@@ -174,28 +255,9 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
-                USER_SCHEMA,
-                user_input
-                and {k: v for k, v in user_input.items() if k != CONF_PASSWORD},
+                USER_SCHEMA, _without_password(user_input)
             ),
             errors=errors,
-        )
-
-    async def async_step_tls(
-        self, user_input: dict[str, Any] | None = None
-    ) -> ConfigFlowResult:
-        """Ask whether to verify the certificate (shown only when SSL is on)."""
-        errors: dict[str, str] = {}
-        assert self._settings is not None  # noqa: S101
-        if user_input is not None:
-            settings = replace(self._settings, verify_ssl=user_input[CONF_VERIFY_SSL])
-            result = await self._async_connect(settings)
-            if isinstance(result, str):
-                errors["base"] = result
-            else:
-                return result
-        return self.async_show_form(
-            step_id="tls", data_schema=TLS_SCHEMA, errors=errors
         )
 
     async def _async_connect(
@@ -210,6 +272,7 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
         self._settings = settings
         self._title = name or f"HiSource {self._mac[-5:]}"
         audit("setup", "success")
+        _audit_certificate_bypass(settings)
         return await self.async_step_area()
 
     async def async_step_area(
@@ -257,6 +320,27 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reauth_confirm", data_schema=REAUTH_SCHEMA, errors=errors
         )
 
+    async def _async_probe_reconfigure(
+        self, user_input: Mapping[str, Any], current: ConnectionSettings
+    ) -> tuple[ConnectionSettings, DeviceIdentity] | str:
+        """Probe the new settings and return them with the identity, or an error key.
+
+        The stored password is only reused for the same address: a changed host,
+        port or SSL setting needs the password typed again, so the stored secret
+        is never sent to a new address unprompted.
+        """
+        typed = user_input.get(CONF_PASSWORD) or ""
+        try:
+            settings = _settings_from_input(
+                user_input, current.username, typed or current.password
+            )
+            if not typed and _target_changed(settings, current):
+                return "password_required"
+            identity = await async_probe_device(self.hass, settings)
+        except DeviceError as exc:
+            return _error_key(exc)
+        return settings, identity
+
     async def async_step_reconfigure(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
@@ -267,28 +351,23 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
             current = await async_decrypt_settings(self.hass, entry.data)
         except DeviceError:
             return self.async_abort(reason="secret_unavailable")
+        suggested: dict[str, Any] = {
+            CONF_HOST: current.host,
+            CONF_PORT: current.port,
+            CONF_SSL: current.ssl,
+            CONF_VERIFY_SSL: current.verify_ssl,
+        }
         if user_input is not None:
-            try:
-                endpoint = parse_endpoint(user_input[CONF_HOST])
-                settings = replace(
-                    current,
-                    host=endpoint.host,
-                    port=endpoint.port or user_input[CONF_PORT],
-                    ssl=(
-                        endpoint.ssl
-                        if endpoint.ssl is not None
-                        else user_input[CONF_SSL]
-                    ),
-                    verify_ssl=user_input[CONF_VERIFY_SSL],
-                    password=user_input[CONF_PASSWORD],
-                )
-                identity = await async_probe_device(self.hass, settings)
-            except DeviceError as exc:
-                errors["base"] = _error_key(exc)
+            probe = await self._async_probe_reconfigure(user_input, current)
+            if isinstance(probe, str):
+                errors["base"] = probe
+                suggested.update(_without_password(user_input) or {})
             else:
+                settings, identity = probe
                 await self.async_set_unique_id(identity.mac)
                 self._abort_if_unique_id_mismatch()
                 audit("reconfiguration", "success", entry.entry_id)
+                _audit_certificate_bypass(settings, entry.entry_id)
                 host = validate_host(settings.host)
                 data = await async_encrypt_settings(
                     self.hass, replace(settings, host=host)
@@ -297,52 +376,97 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
-                RECONFIGURE_SCHEMA,
-                {
-                    CONF_HOST: current.host,
-                    CONF_PORT: current.port,
-                    CONF_SSL: current.ssl,
-                    CONF_VERIFY_SSL: current.verify_ssl,
-                },
+                RECONFIGURE_SCHEMA, suggested
             ),
             errors=errors,
         )
 
 
 class HiSourceOptionsFlow(OptionsFlowWithReload):
-    """Refresh interval and protected ports."""
+    """Refresh intervals, protected ports and the area of the switch."""
+
+    def _device(self) -> dr.DeviceEntry | None:
+        """Return the switch device, which exists once the entry has loaded."""
+        entry = self.config_entry
+        return dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, entry.unique_id or ""), entry.entry_id
+        )
 
     async def async_step_init(
         self, user_input: dict[str, Any] | None = None
     ) -> ConfigFlowResult:
         """Show and store the options."""
         entry: HiSourceConfigEntry = self.config_entry
+        device = self._device()
         if user_input is not None:
+            if device is not None:
+                self._apply_area(device, user_input[SECTION_DEVICE].get(CONF_AREA_ID))
             audit("options", "success", entry.entry_id)
-            return self.async_create_entry(data=user_input)
+            return self.async_create_entry(data=_flatten_options(user_input))
         count = 8
         runtime = getattr(entry, "runtime_data", None)
         if runtime is not None and runtime.data is not None:
             count = len(runtime.data.ports)
-        schema = probatio.Schema(
-            {
-                probatio.Required(
-                    OPT_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL
-                ): probatio.All(
-                    int, probatio.Range(MIN_SCAN_INTERVAL, MAX_SCAN_INTERVAL)
-                ),
-                probatio.Optional(OPT_PROTECTED_PORTS, default=[]): SelectSelector(
-                    SelectSelectorConfig(
-                        options=[str(n) for n in range(1, count + 1)],
-                        multiple=True,
-                        mode=SelectSelectorMode.DROPDOWN,
-                    )
-                ),
-            }
-        )
-        return self.async_show_form(
-            step_id="init",
-            data_schema=self.add_suggested_values_to_schema(
-                schema, dict(entry.options)
+        options = entry.options
+        refresh = {
+            probatio.Required(
+                OPT_SCAN_INTERVAL,
+                default=options.get(OPT_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
+            ): _SECONDS,
+            probatio.Required(
+                OPT_SLOW_INTERVAL,
+                default=options.get(OPT_SLOW_INTERVAL, DEFAULT_SLOW_INTERVAL),
+            ): _MINUTES,
+        }
+        ports = {
+            probatio.Optional(
+                OPT_PROTECTED_PORTS,
+                default=[str(p) for p in options.get(OPT_PROTECTED_PORTS, [])],
+            ): SelectSelector(
+                SelectSelectorConfig(
+                    options=[str(n) for n in range(1, count + 1)],
+                    multiple=True,
+                    mode=SelectSelectorMode.DROPDOWN,
+                )
+            )
+        }
+        schema: dict[Any, Any] = {
+            probatio.Required(SECTION_REFRESH): section(
+                probatio.Schema(refresh), {"collapsed": False}
             ),
-        )
+            probatio.Required(SECTION_PORTS): section(
+                probatio.Schema(ports), {"collapsed": False}
+            ),
+        }
+        if device is not None:
+            # A suggested value, not a default, so the area can be cleared.
+            area_key = (
+                probatio.Optional(
+                    CONF_AREA_ID, description={"suggested_value": device.area_id}
+                )
+                if device.area_id
+                else probatio.Optional(CONF_AREA_ID)
+            )
+            schema[probatio.Required(SECTION_DEVICE)] = section(
+                probatio.Schema({area_key: AreaSelector()}), {"collapsed": False}
+            )
+        return self.async_show_form(step_id="init", data_schema=probatio.Schema(schema))
+
+    def _apply_area(self, device: dr.DeviceEntry, area_id: str | None) -> None:
+        """Move the device when the chosen area differs from its current one."""
+        if area_id != device.area_id:
+            dr.async_get(self.hass).async_update_device(
+                device.id, area_id=area_id or None
+            )
+
+
+def _flatten_options(user_input: Mapping[str, Any]) -> dict[str, Any]:
+    """Store the sectioned form as the flat options the coordinator reads."""
+    refresh = user_input[SECTION_REFRESH]
+    return {
+        OPT_SCAN_INTERVAL: int(refresh[OPT_SCAN_INTERVAL]),
+        OPT_SLOW_INTERVAL: int(refresh[OPT_SLOW_INTERVAL]),
+        OPT_PROTECTED_PORTS: list(
+            user_input[SECTION_PORTS].get(OPT_PROTECTED_PORTS, [])
+        ),
+    }
