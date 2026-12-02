@@ -350,3 +350,65 @@ async def test_options_loaded_uses_port_count(
         result["flow_id"], {"scan_interval": 20, "protected_ports": ["5"]}
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
+
+
+@pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
+@pytest.mark.parametrize(
+    ("url", "ssl_field", "port", "ssl", "host"),
+    [
+        ("https://switch.example.org", False, 443, True, "switch.example.org"),
+        ("https://switch.example.org/", False, 443, True, "switch.example.org"),
+        ("https://switch.example.org:8443/x", False, 8443, True, "switch.example.org"),
+        ("http://switch.example.org", True, 80, False, "switch.example.org"),
+    ],
+)
+async def test_user_flow_accepts_url(
+    hass: HomeAssistant,
+    url: str,
+    ssl_field: bool,
+    port: int,
+    ssl: bool,
+    host: str,
+) -> None:
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, "host": url, "ssl": ssl_field}
+    )
+    if ssl:
+        assert result["step_id"] == "tls"
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"verify_ssl": True}
+        )
+    assert result["step_id"] == "area"
+    result = await hass.config_entries.flow.async_configure(result["flow_id"], {})
+    settings = await async_decrypt_settings(hass, result["data"])
+    assert (settings.host, settings.port, settings.ssl) == (host, port, ssl)
+
+
+@pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
+async def test_user_flow_rejects_bad_url(hass: HomeAssistant) -> None:
+    result = await _start(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**USER_INPUT, "host": "ftp://switch.example.org"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_host"}
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_reconfigure_accepts_url_and_rejects_bad(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    mock_entry.add_to_hass(hass)
+    result = await mock_entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**RECONF, "host": "ftp://x.example.org"}
+    )
+    assert result["errors"] == {"base": "invalid_host"}
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {**RECONF, "host": "https://switch-b.example.org", "ssl": False, "port": 1},
+    )
+    assert result["reason"] == "reconfigure_successful"
+    settings = await async_decrypt_settings(hass, mock_entry.data)
+    assert (settings.host, settings.ssl) == ("switch-b.example.org", True)

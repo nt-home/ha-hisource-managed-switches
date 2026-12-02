@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-02
+
+### Added
+
+- Added `parse_endpoint` in `domain/validation.py` so the host field accepts `http(s)://host[:port][/path]` URLs; a URL sets SSL and the port in the setup and reconfigure flows in `config_flow.py`
+- Added `HISOURCE_URL` support and error details to `tools/live_readonly_check.py`
+- Added tests for URL entry, and an HTTPS client test against a self-signed TLS emulator in `tests/test_client.py`
+
+### Fixed
+
+- Fixed `infrastructure/client.py` reporting a wrong password when a reverse proxy answered with an HTTP error such as `502 Bad Gateway`; statuses of 400 and above now raise `CannotConnectError`
+
 ## [0.4.0] - 2026-12-01
 
 ### Added

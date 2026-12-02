@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from ..domain.models import ConnectionSettings
 
 REQUEST_TIMEOUT_SECONDS = 10
+HTTP_ERROR_STATUS = 400
 PATH_LOGIN = "/logon.cgi"
 PATH_LOGOUT = "/logout.cgi"
 # Only the .html pages are gated; /portCur.xml and /mibState.xml answer without a
@@ -108,9 +109,14 @@ class HiSourceClient:
                 async with response:
                     if data is not None:
                         self._cookie = _session_cookie(response) or self._cookie
-                    if 300 <= response.status < 400:  # noqa: PLR2004
+                    if 300 <= response.status < HTTP_ERROR_STATUS:  # noqa: PLR2004
                         # The switch redirects to the login page when not signed in.
                         return REDIRECT_STUB
+                    if response.status >= HTTP_ERROR_STATUS:
+                        # A reverse proxy answers 502/503/504 when the switch sends
+                        # something it rejects; that is a connection problem, never
+                        # proof that the credentials are wrong.
+                        raise CannotConnectError(f"HTTP {response.status}")
                     raw = await _read_body(response)
         except aiohttp.ClientConnectorCertificateError as exc:
             raise CertificateError from exc

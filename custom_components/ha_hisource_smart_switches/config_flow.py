@@ -54,7 +54,7 @@ from .domain.errors import (
     UnsupportedDeviceError,
 )
 from .domain.models import ConnectionSettings
-from .domain.validation import validate_host
+from .domain.validation import parse_endpoint, validate_host
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -143,23 +143,34 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
         """Ask for the connection details."""
         errors: dict[str, str] = {}
         if user_input is not None:
-            ssl = bool(user_input[CONF_SSL])
-            settings = ConnectionSettings(
-                host=user_input[CONF_HOST].strip(),
-                port=_default_port(ssl, user_input.get(CONF_PORT)),
-                username=user_input[CONF_USERNAME],
-                password=user_input[CONF_PASSWORD],
-                ssl=ssl,
-                verify_ssl=DEFAULT_VERIFY_SSL,
-            )
-            if ssl:
-                self._settings = settings
-                return await self.async_step_tls()
-            result = await self._async_connect(settings)
-            if isinstance(result, str):
-                errors["base"] = result
+            try:
+                endpoint = parse_endpoint(user_input[CONF_HOST])
+            except InvalidHostError:
+                errors["base"] = "invalid_host"
             else:
-                return result
+                # A URL decides the scheme and port; otherwise the form fields do.
+                ssl = (
+                    endpoint.ssl
+                    if endpoint.ssl is not None
+                    else bool(user_input[CONF_SSL])
+                )
+                port = endpoint.port or user_input.get(CONF_PORT)
+                settings = ConnectionSettings(
+                    host=endpoint.host,
+                    port=_default_port(ssl, port),
+                    username=user_input[CONF_USERNAME],
+                    password=user_input[CONF_PASSWORD],
+                    ssl=ssl,
+                    verify_ssl=DEFAULT_VERIFY_SSL,
+                )
+                if ssl:
+                    self._settings = settings
+                    return await self.async_step_tls()
+                result = await self._async_connect(settings)
+                if isinstance(result, str):
+                    errors["base"] = result
+                else:
+                    return result
         return self.async_show_form(
             step_id="user",
             data_schema=self.add_suggested_values_to_schema(
@@ -257,15 +268,20 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
         except DeviceError:
             return self.async_abort(reason="secret_unavailable")
         if user_input is not None:
-            settings = replace(
-                current,
-                host=user_input[CONF_HOST].strip(),
-                port=user_input[CONF_PORT],
-                ssl=user_input[CONF_SSL],
-                verify_ssl=user_input[CONF_VERIFY_SSL],
-                password=user_input[CONF_PASSWORD],
-            )
             try:
+                endpoint = parse_endpoint(user_input[CONF_HOST])
+                settings = replace(
+                    current,
+                    host=endpoint.host,
+                    port=endpoint.port or user_input[CONF_PORT],
+                    ssl=(
+                        endpoint.ssl
+                        if endpoint.ssl is not None
+                        else user_input[CONF_SSL]
+                    ),
+                    verify_ssl=user_input[CONF_VERIFY_SSL],
+                    password=user_input[CONF_PASSWORD],
+                )
                 identity = await async_probe_device(self.hass, settings)
             except DeviceError as exc:
                 errors["base"] = _error_key(exc)

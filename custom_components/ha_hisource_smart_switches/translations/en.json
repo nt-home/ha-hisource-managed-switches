@@ -12,7 +12,7 @@
           "ssl": "Use secure endpoint (SSL)"
         },
         "data_description": {
-          "host": "Host name or IP address of the switch.",
+          "host": "Host name, IP address or the full http(s):// URL of the switch.",
           "port": "Leave empty for 80 (443 with SSL).",
           "username": "Login user name, at most 16 characters.",
           "password": "Login password, at most 16 characters.",
@@ -60,7 +60,7 @@
           "password": "Password"
         },
         "data_description": {
-          "host": "Host name or IP address of the switch.",
+          "host": "Host name, IP address or the full http(s):// URL of the switch.",
           "port": "Port of the web interface.",
           "ssl": "Connect over HTTPS.",
           "verify_ssl": "Reject untrusted certificates. Only used with SSL.",

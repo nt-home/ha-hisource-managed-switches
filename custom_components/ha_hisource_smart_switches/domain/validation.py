@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from dataclasses import dataclass
+from urllib.parse import urlsplit
 
 from .errors import InvalidHostError, InvalidInputError
 
@@ -13,6 +15,38 @@ _HOSTNAME_RE = re.compile(
     r"(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"
 )
 _NUMERIC_LABEL_RE = re.compile(r"^(0[xX][0-9A-Fa-f]*|[0-9]+)$")
+
+
+@dataclass(frozen=True)
+class Endpoint:
+    """A host as typed by the user, with the scheme and port a URL carried."""
+
+    host: str
+    port: int | None = None
+    ssl: bool | None = None
+
+
+def parse_endpoint(raw: str) -> Endpoint:
+    """Split a bare host or an ``http(s)://host[:port][/path]`` URL.
+
+    Raises:
+        InvalidHostError: The value is not a plain host or a clean http(s) URL.
+    """
+    text = raw.strip()
+    if "://" not in text:
+        return Endpoint(text)
+    try:
+        parts = urlsplit(text)
+        scheme = parts.scheme.lower()
+        port = parts.port
+        host = parts.hostname
+    except ValueError:
+        raise InvalidHostError("format") from None
+    has_extras = bool(parts.query or parts.fragment or port == 0)
+    has_userinfo = parts.username is not None or parts.password is not None
+    if scheme not in ("http", "https") or not host or has_extras or has_userinfo:
+        raise InvalidHostError("format")
+    return Endpoint(host, port, scheme == "https")
 
 
 def validate_host(raw: str) -> str:

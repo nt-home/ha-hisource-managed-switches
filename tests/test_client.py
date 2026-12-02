@@ -3,14 +3,23 @@
 from __future__ import annotations
 
 import asyncio
+import datetime
+import ipaddress
 import socket
+import ssl
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import replace
+from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
+from aiohttp import web
 from aiohttp.test_utils import TestServer
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.x509.oid import NameOID
 
 from custom_components.ha_hisource_smart_switches.domain.errors import (
     CannotConnectError,
@@ -340,3 +349,98 @@ async def test_chunked_answer_is_read_completely(make_client: Factory) -> None:
     emu.chunked_paths = {"/sys_portsetting.html", "/sys_SystemInfoRpm.html"}
     assert await client.request("/sys_portsetting.html") == emu.port_settings()
     assert await client.request("/sys_SystemInfoRpm.html") == emu.system_info()
+
+
+def _self_signed(tmp_path: Path) -> tuple[ssl.SSLContext, ssl.SSLContext]:
+    """Return (server, client) contexts for a self-signed 127.0.0.1 certificate."""
+    key = ec.generate_private_key(ec.SECP256R1())
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "127.0.0.1")])
+    now = datetime.datetime.now(datetime.UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(minutes=1))
+        .not_valid_after(now + datetime.timedelta(days=1))
+        .add_extension(
+            x509.SubjectAlternativeName(
+                [x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]
+            ),
+            critical=False,
+        )
+        .sign(key, hashes.SHA256())
+    )
+    cert_path = tmp_path / "cert.pem"
+    key_path = tmp_path / "key.pem"
+    cert_path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+    key_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_ctx.load_cert_chain(cert_path, key_path)
+    client_ctx = ssl.create_default_context(cafile=str(cert_path))
+    return server_ctx, client_ctx
+
+
+async def test_https_endpoint_full_flow(tmp_path: Path) -> None:
+    """The client logs in and reads over TLS, trusting only the given CA."""
+    server_ctx, client_ctx = _self_signed(tmp_path)
+    emulator = SwitchEmulator()
+    runner = web.AppRunner(emulator.make_app())
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0, ssl_context=server_ctx)
+    await site.start()
+    port = site._server.sockets[0].getsockname()[1]  # type: ignore[union-attr]  # noqa: SLF001
+    conf = replace(SETTINGS, host="127.0.0.1", port=port, ssl=True)
+    try:
+        trusted = aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(ssl=client_ctx),
+            cookie_jar=aiohttp.DummyCookieJar(),
+        )
+        client = HiSourceClient(trusted, conf)
+        assert (await client.request("/sys_SystemInfoRpm.html")).strip()
+        await client.close()
+        # Without the CA the certificate is refused and reported as such.
+        untrusted = aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar())
+        with pytest.raises(CertificateError):
+            await HiSourceClient(untrusted, conf).request("/sys_SystemInfoRpm.html")
+        await untrusted.close()
+        # Verification off (the verify_ssl=False setting) accepts it.
+        lax = aiohttp.ClientSession(
+            connector=aiohttp.TCPConnector(ssl=False),
+            cookie_jar=aiohttp.DummyCookieJar(),
+        )
+        lax_client = HiSourceClient(lax, replace(conf, verify_ssl=False))
+        assert (await lax_client.request("/sys_SystemInfoRpm.html")).strip()
+        await lax_client.close()
+    finally:
+        await runner.cleanup()
+
+
+@pytest.mark.parametrize("status", [401, 404, 500, 502, 503, 504])
+async def test_http_error_status_is_a_connection_problem(status: int) -> None:
+    """A proxy 502 on the login must not be reported as wrong credentials."""
+
+    async def broken(_: web.Request) -> web.Response:
+        return web.Response(status=status, text="<h1>Bad Gateway</h1>")
+
+    app = web.Application()
+    app.router.add_route("*", "/{tail:.*}", broken)
+    server = TestServer(app, host="127.0.0.1")
+    await server.start_server()
+    session = aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar())
+    try:
+        client = HiSourceClient(
+            session, replace(SETTINGS, host="127.0.0.1", port=server.port)
+        )
+        with pytest.raises(CannotConnectError):
+            await client.request("/sys_portsetting.html")
+    finally:
+        await session.close()
+        await server.close()

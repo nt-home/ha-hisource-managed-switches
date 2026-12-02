@@ -9,6 +9,7 @@ from custom_components.ha_hisource_smart_switches.domain.errors import (
     InvalidInputError,
 )
 from custom_components.ha_hisource_smart_switches.domain.validation import (
+    parse_endpoint,
     validate_credential,
     validate_host,
     validate_port,
@@ -100,3 +101,39 @@ def test_validate_credential_rejects(value: str) -> None:
     with pytest.raises(InvalidInputError) as info:
         validate_credential(value, "username")
     assert info.value.args == ("username",)
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("sw.example.org", ("sw.example.org", None, None)),
+        ("https://sw.example.org", ("sw.example.org", None, True)),
+        ("HTTPS://sw.example.org/", ("sw.example.org", None, True)),
+        ("https://sw.example.org:8443/x/y", ("sw.example.org", 8443, True)),
+        ("http://10.0.0.5:8080", ("10.0.0.5", 8080, False)),
+        ("https://[2001:db8::1]:444", ("2001:db8::1", 444, True)),
+    ],
+)
+def test_parse_endpoint(
+    raw: str, expected: tuple[str, int | None, bool | None]
+) -> None:
+    result = parse_endpoint(raw)
+    assert (result.host, result.port, result.ssl) == expected
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "ftp://sw.example.org",
+        "https://",
+        "https://user:pw@sw.example.org",
+        "https://sw.example.org?x=1",
+        "https://sw.example.org#frag",
+        "https://sw.example.org:0",
+        "https://sw.example.org:99999",
+        "https://[::1",
+    ],
+)
+def test_parse_endpoint_rejects(raw: str) -> None:
+    with pytest.raises(InvalidHostError):
+        parse_endpoint(raw)
