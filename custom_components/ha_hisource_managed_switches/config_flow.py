@@ -453,17 +453,8 @@ class HiSourceOptionsFlow(OptionsFlowWithReload):
                 default=options.get(OPT_CONSIDER_HOME, DEFAULT_CONSIDER_HOME),
             ): _CONSIDER_HOME,
         }
-        schema: dict[Any, Any] = {
-            probatio.Required(SECTION_REFRESH): section(
-                probatio.Schema(refresh), {"collapsed": False}
-            ),
-            probatio.Required(SECTION_PORTS): section(
-                probatio.Schema(ports), {"collapsed": False}
-            ),
-            probatio.Required(SECTION_CLIENTS): section(
-                probatio.Schema(clients), {"collapsed": True}
-            ),
-        }
+        # The Device section (area) comes first, then the settings.
+        schema: dict[Any, Any] = {}
         if device is not None:
             # A suggested value, not a default, so the area can be cleared.
             area_key = (
@@ -476,6 +467,19 @@ class HiSourceOptionsFlow(OptionsFlowWithReload):
             schema[probatio.Required(SECTION_DEVICE)] = section(
                 probatio.Schema({area_key: AreaSelector()}), {"collapsed": False}
             )
+        schema.update(
+            {
+                probatio.Required(SECTION_REFRESH): section(
+                    probatio.Schema(refresh), {"collapsed": False}
+                ),
+                probatio.Required(SECTION_PORTS): section(
+                    probatio.Schema(ports), {"collapsed": False}
+                ),
+                probatio.Required(SECTION_CLIENTS): section(
+                    probatio.Schema(clients), {"collapsed": True}
+                ),
+            }
+        )
         return self.async_show_form(step_id="init", data_schema=probatio.Schema(schema))
 
     def _apply_area(self, device: dr.DeviceEntry, area_id: str | None) -> None:

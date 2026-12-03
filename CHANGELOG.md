@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-03
+
+### Changed
+
+- Moved the Device section (area) to the top of the options page
+- Bumped the version to `1.1.1` in `manifest.json`, `pyproject.toml` and the `README.md` badge
+
 ## [1.1.0] - 2026-12-03
 
 ### Added
@@ -227,7 +234,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v0.7.0...v0.8.0

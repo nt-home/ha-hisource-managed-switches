@@ -1,5 +1,5 @@
 # HiSource Managed Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.1.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.1.1-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connection and Availability sensors, System Information and System Config diagnostics, restart and counter-reset buttons, a Network clients count with optional client join and leave events and presence trackers, and automation events.
 
@@ -60,12 +60,12 @@ The integration is configured through the Home Assistant user interface (config 
   - User name defaults to `admin`. User name and password are at most 16 characters.
   - Use SSL is on by default; switch it off if the switch or proxy listens on plain HTTP. Verify SSL certificate is on by default and is used only with Use SSL; turn it off only for a self-signed certificate, and while it is off a repair issue stays raised.
 - **Reconfigure** (Devices & services, the switch, Reconfigure) shows the same fields except the user name. Leave the password empty to keep the stored one; enter it again when you change the host, port or SSL setting. The switch must keep the same MAC address.
-- **Options** (Configure) is one page with collapsible sections. Saving reloads the switch.
+- **Options** (Configure) is one page with collapsible sections, Device first. Saving reloads the switch.
+  - Device, Area: the area of the switch; clear it to remove the switch from its area.
   - Refresh, Status refresh: port configuration, link status and counters, 10 to 600 seconds, default 30 (`scan_interval`).
   - Refresh, System data refresh: identity, firmware and the System Config pages, 5 to 1440 minutes, default 10 (`slow_interval`). One page is read per status refresh, so a long cycle can be longer than this value.
   - Ports, Protected ports: ports that can never be disabled (`protected_ports`).
   - Clients (collapsed by default): *Client join and leave events* fires `client_joined` and `client_left` (`client_events`, off by default); *Track all clients* creates a presence tracker for every client, disabled by default (`track_all_clients`, off by default); *Consider home* is how long a client stays home after it leaves the MAC table, 0 to 3600 seconds, default 180 (`consider_home`). The Network clients sensor does not depend on these options.
-  - Device, Area: the area of the switch; clear it to remove the switch from its area.
 - The switch web interface serves HTTP only. To use HTTPS, put a TLS-terminating reverse proxy in front of it. The switch drops a `POST` whose header names are lower case (`content-length`), so HAProxy needs `h1-case-adjust` mappings for the common headers (global) and `option h1-case-adjust-bogus-server` (backend); otherwise login fails with a connection error (`HTTP 502`).
 - All System Config reads are read-only.
 - Entity names start with a group word, because the device page sorts each card by name: Availability and Connection (state), Device (firmware, hardware, serial number, online since), Feature (switch wide settings such as jumbo frame, loop prevention, port mirroring, VLAN mode), Network (addresses, DHCP client) and Port N. The same rule is used by the ha-linksys-velop integration. Existing entities keep their entity IDs; only the displayed names change.

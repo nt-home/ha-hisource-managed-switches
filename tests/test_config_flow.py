@@ -628,7 +628,7 @@ async def test_options_loaded_uses_port_count_and_assigns_the_area(
     fake_port.async_fetch = AsyncMock(return_value=make_snapshot())
     await _loaded(hass, mock_entry)
     result = await hass.config_entries.options.async_init(mock_entry.entry_id)
-    assert list(_section_keys(result)) == ["refresh", "ports", "clients", "device"]
+    assert list(_section_keys(result)) == ["device", "refresh", "ports", "clients"]
     ports = result["data_schema"].schema["ports"].schema.schema
     selector = next(iter(ports.values()))
     assert selector.config["options"] == ["1", "2", "3", "4", "5"]
@@ -718,7 +718,7 @@ async def test_options_form_serialises_for_the_frontend(
     fields = probatio.to_field_list(
         result["data_schema"], custom_serializer=cv.custom_serializer
     )
-    assert [f["name"] for f in fields] == ["refresh", "ports", "clients", "device"]
+    assert [f["name"] for f in fields] == ["device", "refresh", "ports", "clients"]
     assert all(f["type"] == "expandable" for f in fields)
 
 
