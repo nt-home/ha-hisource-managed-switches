@@ -16,7 +16,7 @@ from .application.credentials import (
     async_remove_key,
 )
 from .application.factory import create_adapter
-from .application.issues import sync_certificate_issue
+from .application.issues import sync_certificate_changed_issue, sync_certificate_issue
 from .const import (
     CONF_AREA_ID,
     DEFAULT_SLOW_INTERVAL,
@@ -29,6 +29,7 @@ from .const import (
 from .coordinator import HiSourceConfigEntry, HiSourceCoordinator
 from .domain.errors import (
     CertificateError,
+    CertificateMismatchError,
     DeviceError,
     InvalidAuthError,
     MaxSessionsError,
@@ -80,6 +81,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> 
         raise ConfigEntryAuthFailed(
             translation_domain=DOMAIN, translation_key="invalid_auth"
         ) from exc
+    except CertificateMismatchError as exc:
+        audit("certificate", "mismatch", entry.entry_id)
+        sync_certificate_changed_issue(hass, entry, raised=True)
+        raise ConfigEntryNotReady(
+            translation_domain=DOMAIN, translation_key="certificate_changed"
+        ) from exc
     except (CertificateError, MaxSessionsError) as exc:
         key = (
             "certificate_error" if isinstance(exc, CertificateError) else "max_sessions"
@@ -100,6 +107,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> 
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     sync_certificate_issue(hass, entry)
+    sync_certificate_changed_issue(hass, entry, raised=False)
     _enable_default_entities(hass, entry, identity.mac)
     _prune_client_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

@@ -93,7 +93,8 @@ async def test_user_flow_https_on_one_page(
     caplog.set_level("INFO")
     result = await _start(hass)
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {**USER_INPUT, "ssl": True, "verify_ssl": False}
+        result["flow_id"],
+        {**USER_INPUT, "ssl": True, "verify_ssl": False, "pin_certificate": False},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert "event=certificate_verification outcome=disabled" in caplog.text
@@ -130,11 +131,13 @@ async def test_user_form_is_one_page_in_velop_order(hass: HomeAssistant) -> None
         "password",
         "ssl",
         "verify_ssl",
+        "pin_certificate",
     ]
     keys = {str(key): key for key in schema.schema}
     assert keys["port"].default is probatio.UNDEFINED
     assert keys["ssl"].default() is True
     assert keys["verify_ssl"].default() is True
+    assert keys["pin_certificate"].default() is True
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
@@ -206,7 +209,8 @@ async def test_certificate_error_stays_on_the_connection_page(
     assert result["errors"] == {"base": "certificate_error"}
     fake_port.async_get_identity.side_effect = None
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {**USER_INPUT, "ssl": True, "verify_ssl": False}
+        result["flow_id"],
+        {**USER_INPUT, "ssl": True, "verify_ssl": False, "pin_certificate": False},
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
 
@@ -337,6 +341,7 @@ RECONF: dict[str, Any] = {
     "port": 8443,
     "ssl": True,
     "verify_ssl": False,
+    "pin_certificate": False,
     "password": "other-pass",
 }
 
@@ -418,9 +423,17 @@ async def test_reconfigure_empty_password_keeps_the_stored_one(
         "port": 80,
         "ssl": False,
         "verify_ssl": True,
+        "pin_certificate": False,
     }
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {"host": HOST, "port": 80, "ssl": False, "verify_ssl": True}
+        result["flow_id"],
+        {
+            "host": HOST,
+            "port": 80,
+            "ssl": False,
+            "verify_ssl": True,
+            "pin_certificate": False,
+        },
     )
     assert result["reason"] == "reconfigure_successful"
     settings = await async_decrypt_settings(hass, mock_entry.data)
@@ -437,7 +450,14 @@ async def test_reconfigure_toggle_only_keeps_the_stored_password(
     result = await mock_entry.start_reconfigure_flow(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {"host": HOST, "port": 80, "ssl": False, "verify_ssl": False, "password": ""},
+        {
+            "host": HOST,
+            "port": 80,
+            "ssl": False,
+            "verify_ssl": False,
+            "pin_certificate": False,
+            "password": "",
+        },
     )
     assert result["reason"] == "reconfigure_successful"
     settings = await async_decrypt_settings(hass, mock_entry.data)
@@ -459,7 +479,13 @@ async def test_reconfigure_new_address_needs_the_password_again(
 ) -> None:
     """The stored password is never sent to a changed address unprompted."""
     mock_entry.add_to_hass(hass)
-    base = {"host": HOST, "port": 80, "ssl": False, "verify_ssl": True}
+    base = {
+        "host": HOST,
+        "port": 80,
+        "ssl": False,
+        "verify_ssl": True,
+        "pin_certificate": False,
+    }
     result = await mock_entry.start_reconfigure_flow(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**base, **change}
@@ -492,7 +518,13 @@ async def test_reconfigure_empty_port_uses_the_default(
     result = await mock_entry.start_reconfigure_flow(hass)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
-        {"host": HOST, "ssl": True, "verify_ssl": True, "password": "typed-pass"},
+        {
+            "host": HOST,
+            "ssl": True,
+            "verify_ssl": True,
+            "pin_certificate": False,
+            "password": "typed-pass",
+        },
     )
     assert result["reason"] == "reconfigure_successful"
     settings = await async_decrypt_settings(hass, mock_entry.data)

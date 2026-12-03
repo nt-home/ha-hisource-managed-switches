@@ -19,6 +19,10 @@ MANUFACTURER = "HiSource"
 # Config entry data keys. Host, port, username and password are stored encrypted.
 CONF_SSL = "ssl"
 CONF_VERIFY_SSL = "verify_ssl"
+# SHA-256 of the DER certificate, stored plain (a public value). CONF_PIN_CERTIFICATE
+# is a form-only switch and is never stored.
+CONF_PINNED_FINGERPRINT = "pinned_fingerprint"
+CONF_PIN_CERTIFICATE = "pin_certificate"
 CONF_AREA_ID = "area_id"
 SECTION_REFRESH = "refresh"
 SECTION_PORTS = "ports"
@@ -39,6 +43,7 @@ DEFAULT_PORT_HTTP = 80
 DEFAULT_PORT_HTTPS = 443
 DEFAULT_SSL = True
 DEFAULT_VERIFY_SSL = True
+DEFAULT_PIN_CERTIFICATE = True
 MAX_CREDENTIAL_LENGTH = 16
 
 DEFAULT_CONSIDER_HOME = 180
@@ -59,6 +64,7 @@ COALESCE_DELAY_SECONDS = 0.05
 CONFIG_ENTRY_MINOR_VERSION = 1
 
 ISSUE_CERT_VERIFICATION_DISABLED = "certificate_verification_disabled"
+ISSUE_CERTIFICATE_CHANGED = "certificate_changed"
 
 # Bus event that the logbook turns into Activity card entries.
 EVENT_BUS_NAME = f"{DOMAIN}_event"

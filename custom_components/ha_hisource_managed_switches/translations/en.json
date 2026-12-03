@@ -10,7 +10,8 @@
           "username": "User name",
           "password": "Password",
           "ssl": "Use SSL",
-          "verify_ssl": "Verify SSL certificate"
+          "verify_ssl": "Verify SSL certificate",
+          "pin_certificate": "Pin the switch certificate"
         },
         "data_description": {
           "host": "IP address, host name or the full http(s):// URL of the switch, for example 192.168.1.20.",
@@ -18,7 +19,8 @@
           "username": "Login user name, at most 16 characters.",
           "password": "Login password, at most 16 characters.",
           "ssl": "Connect over HTTPS. On by default; switch it off if the switch or your proxy listens on plain HTTP (the S21-5G itself only serves HTTP).",
-          "verify_ssl": "Check the certificate of the HTTPS endpoint. On by default; turn it off only for a self-signed certificate, which raises a repair issue. Only used with Use SSL."
+          "verify_ssl": "Check the certificate of the HTTPS endpoint. On by default; turn it off only for a self-signed certificate, and pin it instead. Only used with Use SSL.",
+          "pin_certificate": "Remember the certificate the switch presents now and refuse any other one later, before the password is sent. Only used with Use SSL on and Verify SSL certificate off."
         }
       },
       "reauth_confirm": {
@@ -39,14 +41,16 @@
           "port": "Port",
           "password": "Password",
           "ssl": "Use SSL",
-          "verify_ssl": "Verify SSL certificate"
+          "verify_ssl": "Verify SSL certificate",
+          "pin_certificate": "Pin the switch certificate"
         },
         "data_description": {
           "host": "IP address, host name or the full http(s):// URL of the switch.",
           "port": "Port of the web interface. Leave empty to use 443 with SSL or 80 without.",
           "password": "Leave empty to keep the current password. Enter it again when you change the host, port or SSL setting.",
           "ssl": "Connect over HTTPS.",
-          "verify_ssl": "Check the HTTPS certificate. Only used with Use SSL."
+          "verify_ssl": "Check the HTTPS certificate. Only used with Use SSL.",
+          "pin_certificate": "Pin the certificate the switch presents now, replacing the earlier pin. Needed after a switch reset or certificate renewal."
         }
       }
     },
@@ -59,7 +63,8 @@
       "invalid_host": "Enter a valid host name or IP address (not a loopback or link-local address).",
       "invalid_input": "The port must be 1 to 65535 and the user name and password 1 to 16 characters.",
       "unknown": "Unexpected error.",
-      "password_required": "Enter the password again when you change the host, port or SSL setting."
+      "password_required": "Enter the password again when you change the host, port or SSL setting.",
+      "certificate_changed": "The switch presented a different certificate than the pinned one. Reconfigure the switch to pin the new certificate only if you expect the change."
     },
     "abort": {
       "already_configured": "This switch is already set up.",
@@ -151,12 +156,19 @@
     },
     "command_failed": {
       "message": "The switch did not accept the command."
+    },
+    "certificate_changed": {
+      "message": "The switch presented a different certificate than the pinned one. Reconfigure the switch to pin the new certificate."
     }
   },
   "issues": {
     "certificate_verification_disabled": {
-      "title": "Certificate verification disabled",
-      "description": "A HiSource switch is used over SSL without checking its certificate. Open the switch connection settings and turn verification on."
+      "title": "{title} does not verify the switch certificate",
+      "description": "The switch is used over SSL without checking or pinning its certificate. Open the switch connection settings and turn verification on, or pin the certificate."
+    },
+    "certificate_changed": {
+      "title": "{title} presented a different certificate",
+      "description": "The certificate of {title} no longer matches the one pinned earlier, so Home Assistant refuses to send the admin password. This is expected after a switch reset or a certificate renewal. If you changed nothing, someone on your network may be impersonating the switch. Reconfigure the switch to pin the new certificate once you have confirmed the change."
     }
   },
   "entity": {

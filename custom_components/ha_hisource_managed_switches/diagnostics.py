@@ -17,6 +17,7 @@ TO_REDACT = {
     "port",
     "username",
     "password",
+    "pinned_fingerprint",
     "cookie",
     "mac",
     "serial",

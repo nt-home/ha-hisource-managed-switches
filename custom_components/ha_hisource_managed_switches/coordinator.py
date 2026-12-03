@@ -17,6 +17,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, Upda
 from homeassistant.util import dt as dt_util
 
 from .application.audit import audit
+from .application.issues import sync_certificate_changed_issue
 from .const import (
     BACKOFF_BASE_SECONDS,
     COALESCE_DELAY_SECONDS,
@@ -32,6 +33,7 @@ from .const import (
 from .domain.errors import (
     CannotConnectError,
     CertificateError,
+    CertificateMismatchError,
     DeviceError,
     InvalidAuthError,
     MaxSessionsError,
@@ -197,6 +199,11 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
                     translation_domain=DOMAIN, translation_key="invalid_auth"
                 ) from exc
             except DeviceError as exc:
+                if isinstance(exc, CertificateMismatchError):
+                    audit("certificate", "mismatch", self.config_entry.entry_id)
+                    sync_certificate_changed_issue(
+                        self.hass, self.config_entry, raised=True
+                    )
                 self._register_failure(exc)
                 raise UpdateFailed(
                     translation_domain=DOMAIN, translation_key=_error_key(exc)
@@ -372,6 +379,8 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
 
 
 def _error_key(exc: DeviceError) -> str:
+    if isinstance(exc, CertificateMismatchError):
+        return "certificate_changed"
     if isinstance(exc, CertificateError):
         return "certificate_error"
     if isinstance(exc, MaxSessionsError):
