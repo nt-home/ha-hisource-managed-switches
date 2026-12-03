@@ -338,14 +338,17 @@ For `Home Administrators`, who `need current link and counter data`, the `period
 
 ###### Description
 
-Delivers the entities, all created from one shared snapshot. Per port: connectivity binary sensor (link up), speed sensor, duplex and flow-control sensors (disabled by default), traffic sensors for received and transmitted bytes and packets (cumulative, disabled by default). Device level: firmware, IP address, hardware and serial diagnostics, and an availability state. Requirements:
+Delivers the entities, all created from one shared snapshot. Per port: connectivity binary sensor (link up), speed sensor, duplex and flow-control sensors (disabled by default), traffic sensors for received and transmitted bytes and packets (cumulative, disabled by default). Device level: firmware, IP address, hardware, serial, MAC address and jumbo frame MTU diagnostics, the online-since time, and the Connection and Availability states. Requirements:
 
 - PRQ-ENT-01: Admin state is read only from the port configuration and link state only from the port status; the two are never mixed.
 - PRQ-ENT-02: Unique identifiers follow `<mac>_port<N>_<key>`; names follow the 2026.11 naming rule that a device or entity is named once and context is added by the platform (E1).
 - PRQ-ENT-03: Traffic counters are 64-bit integers with a total-increasing state class.
 - PRQ-ENT-04: Entities are generated from the detected port count and detected features, not from a model name.
-- PRQ-ENT-05: The device page sorts the entities of each card by name, so names start with a group word that sets the group and priority order, as in the ha-linksys-velop integration: Connection, Device (firmware, hardware, serial number), Feature (switch wide settings), Network (addresses), then Port N (link, traffic, settings). The reboot and reset-counter buttons have no entity category and share the Controls card with the port switches; there is no Configuration card.
+- PRQ-ENT-05: The device page sorts the entities of each card by name, so names start with a group word that sets the group and priority order, as in the ha-linksys-velop integration: Connection, Device (firmware, hardware, serial number), Feature (switch wide settings), Network (addresses), then Port N (link, traffic, settings). The restart and reset-counter buttons have no entity category and share the Controls card with the port switches, which list the ports first, then Reset counters, then Restart, so the critical action is always last; there is no Configuration card. Connection and Availability are sensors with no entity category, so they appear on the Sensors card, not in Diagnostic.
 - PRQ-ENT-06: Every port and device event is also fired on the bus as `ha_hisource_smart_switches_event` with the device id and described by a logbook platform, so the Activity card lists them as short sentences (as ha-linksys-velop does for its mesh events).
+- PRQ-ENT-07: The Connection sensor is the network state (`connected` while Home Assistant reads data, otherwise `disconnected`). The Availability sensor is the physical state (`online`, or `offline` only after three consecutive refreshes in which the switch gave no answer); a switch that answers with a refusal (certificate, session limit, rejected login) is disconnected but online. Both stay available so failures remain visible. Following ha-linksys-velop, Availability uses the states `online` and `offline`.
+- PRQ-ENT-08: The Device online since diagnostic is a timestamp sensor (as in ha-linksys-velop, whose frontend shows a relative time) with the attribute `online_for`, the elapsed time in years, months, weeks, days, hours and minutes (a year is 365 days and a month 30 days). The switch reports no uptime, so the time is the moment Home Assistant first saw it online after setup, an outage of the Availability sensor or a restart.
+- PRQ-ENT-09: The Network MAC address and Feature jumbo frame MTU diagnostics are enabled by default; entries that were registered disabled by the integration are enabled on setup, entities the user disabled stay disabled.
 
 ###### Business Outcome Hypothesis
 
@@ -376,7 +379,7 @@ For `Automation Authors` who `need to cut or restore a port`, the `port switch e
 
 Delivers Reboot and Clear counters buttons. Requirements:
 
-- PRQ-MNT-01: The Reboot button is disabled by default, requires administrator rights and is never retried.
+- PRQ-MNT-01: The Restart (reboot) button is disabled by default, requires administrator rights and is never retried.
 - PRQ-MNT-02: After a reboot the coordinator marks entities unavailable, waits and logs in again without treating the outage as an authentication failure.
 - PRQ-MNT-03: Clear counters is administrator-only, is not retried, and the integration does not assume counters are zero after the call.
 - PRQ-MNT-04: No action accepts a raw path or free text for the switch.
@@ -393,8 +396,8 @@ For `Home Administrators` who `restart a switch to clear a fault`, the `Reboot a
 
 Delivers events that automations use as triggers. Requirements:
 
-- PRQ-EVT-01: One event entity per port with the declared event types `link_up`, `link_down`, `port_enabled` and `port_disabled`, fired only when a refresh shows a change from the previous snapshot. The platform allows non-standard event types, and an event outside the declared list is an error (E4).
-- PRQ-EVT-02: One device-level event entity with event types `device_unreachable`, `device_recovered`, `device_rebooted` and `authentication_failed`.
+- PRQ-EVT-01: One event entity per port with the declared event types `link_up`, `link_down`, `port_enabled`, `port_disabled`, `port_speed_changed`, `port_loop_detected` and `port_loop_cleared`, fired only when a refresh shows a change from the previous snapshot. The platform allows non-standard event types, and an event outside the declared list is an error (E4).
+- PRQ-EVT-02: One device-level event entity with event types `device_unreachable`, `device_recovered` (Connection), `node_online`, `node_offline` (Availability), `node_rebooted`, `node_reboot_requested`, `node_firmware_updated`, `counters_reset` and `authentication_failed`. Event types that exist in ha-hisource-smart-switches and ha-linksys-velop use the same name (`node_online`, `node_offline`, `node_rebooted`, `node_reboot_requested`, `node_firmware_updated`, `authentication_failed`).
 - PRQ-EVT-03: Event data carries the port number, the previous and new state and a timestamp, and carries no secret or address.
 - PRQ-EVT-04: Callbacks are removed when entities are removed, and no event fires on the first refresh after setup.
 - PRQ-EVT-05: Buttons, switches and the options flow are usable as automation actions and conditions through standard platform features.

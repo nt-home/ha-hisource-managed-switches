@@ -51,11 +51,19 @@ async def test_event_types_declared(
         "link_down",
         "port_enabled",
         "port_disabled",
+        "port_speed_changed",
+        "port_loop_detected",
+        "port_loop_cleared",
     ]
     assert _attrs(hass, DEVICE)["event_types"] == [
         "device_unreachable",
         "device_recovered",
-        "device_rebooted",
+        "node_online",
+        "node_offline",
+        "node_rebooted",
+        "node_reboot_requested",
+        "node_firmware_updated",
+        "counters_reset",
         "authentication_failed",
     ]
     entry = er.async_get(hass).async_get(_port(2))
@@ -109,14 +117,14 @@ async def test_device_events_carry_no_secrets(
         await coordinator.async_refresh()
     await hass.async_block_till_done()
     attrs = _attrs(hass, DEVICE)
-    assert attrs["event_type"] == "device_unreachable"
+    assert attrs["event_type"] == "node_offline"
     assert attrs["port"] == 0
     assert attrs["timestamp"]
     fake_port.async_fetch.side_effect = None
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     attrs = _attrs(hass, DEVICE)
-    assert attrs["event_type"] == "device_recovered"
+    assert attrs["event_type"] == "node_online"
     text = repr(attrs)
     for secret in (HOST, PASSWORD, "192.0.2.21", MAC):
         assert secret not in text

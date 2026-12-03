@@ -20,7 +20,7 @@ from pytest_homeassistant.common import MockConfigEntry
 # Controls: ports first, then device actions (no Configuration card).
 CONTROLS = ("switch", "button")
 # Cards the device page builds from the entity category.
-GROUP_ORDER = ("Connection", "Device", "Feature", "Network", "Port")
+GROUP_ORDER = ("Device", "Feature", "Network", "Port")
 
 
 def _natural(name: str) -> list[object]:
@@ -62,26 +62,26 @@ async def test_no_configuration_card(
     """The maintenance buttons live in Controls, so there is no Configuration card."""
     assert set(names) == {"controls", "sensors", "diagnostic"}
     controls = [n for n, _ in names["controls"]]
-    assert "Reboot" in controls
+    assert "Restart" in controls
     assert "Reset counters" in controls
 
 
 async def test_controls_list_ports_before_device_actions(
     names: dict[str, list[tuple[str, str | None]]],
 ) -> None:
-    """Port switches come first, then Reboot, then Reset counters."""
+    """Port switches first, then Reset counters; the critical Restart is last."""
     controls = [n for n, _ in names["controls"]]
     assert controls == [
         *(f"Port {n} enabled" for n in range(1, 6)),
-        "Reboot",
         "Reset counters",
+        "Restart",
     ]
 
 
 async def test_diagnostics_group_by_type_in_priority_order(
     names: dict[str, list[tuple[str, str | None]]],
 ) -> None:
-    """Connection, hardware, features, network, then ports; groups stay together."""
+    """Hardware, features, network, then ports; groups stay together."""
     groups: list[str] = []
     for name, _ in names["diagnostic"]:
         group = name.split(" ")[0]
@@ -93,10 +93,22 @@ async def test_diagnostics_group_by_type_in_priority_order(
 async def test_sensors_group_by_port_then_by_topic(
     names: dict[str, list[tuple[str, str | None]]],
 ) -> None:
-    """Device events first, then per port: events, link, traffic."""
+    """Availability, Connection and Device events first, then per port."""
     listed = [n for n, _ in names["sensors"]]
-    assert listed[0] == "Device events"
+    assert listed[:3] == ["Availability", "Connection", "Device events"]
     port_one = [n for n in listed if n.startswith("Port 1 ")]
     assert port_one == sorted(port_one, key=_natural)
     assert listed.index("Port 1 link") < listed.index("Port 1 link speed")
     assert listed.index("Port 1 traffic received") < listed.index("Port 2 events")
+
+
+async def test_online_since_is_a_device_diagnostic(
+    names: dict[str, list[tuple[str, str | None]]],
+) -> None:
+    """Online since sits in the Device group of the Diagnostic card."""
+    diagnostic = [n for n, _ in names["diagnostic"]]
+    assert "Device online since" in diagnostic
+    assert "Connection" not in diagnostic
+    assert "Availability" not in diagnostic
+    assert "Network MAC address" in diagnostic
+    assert "Feature jumbo frame MTU" in diagnostic

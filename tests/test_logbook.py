@@ -138,7 +138,7 @@ async def test_bus_event_without_device_registry_entry(
     registry.async_remove_device(device.id)
     seen: list[Any] = []
     hass.bus.async_listen(EVENT_BUS_NAME, lambda event: seen.append(event.data))
-    coordinator._emit_device("device_rebooted")  # noqa: SLF001
+    coordinator._emit_device("node_rebooted")  # noqa: SLF001
     await hass.async_block_till_done()
     assert "device_id" not in seen[0]
 
@@ -151,8 +151,31 @@ async def test_bus_event_without_device_registry_entry(
             "Lab port 2 link is up",
         ),
         ({"type": "port_disabled", "port": 3}, "HiSource switch port 3 was disabled"),
-        ({"type": "device_rebooted", "port": 0}, "HiSource switch restarted"),
+        ({"type": "node_rebooted", "port": 0}, "HiSource switch restarted"),
         ({"type": "authentication_failed"}, "HiSource switch sign-in failed"),
+        ({"type": "node_online", "port": 0}, "HiSource switch came back online"),
+        ({"type": "node_offline", "port": 0}, "HiSource switch went offline"),
+        (
+            {"type": "node_reboot_requested", "port": 0},
+            "HiSource switch restart requested",
+        ),
+        (
+            {"type": "node_firmware_updated", "port": 0, "new": "V2.0.2"},
+            "HiSource switch updated to firmware V2.0.2",
+        ),
+        ({"type": "counters_reset", "port": 0}, "HiSource switch counters were reset"),
+        (
+            {"type": "port_speed_changed", "port": 2, "new": "100m"},
+            "HiSource switch port 2 link speed changed to 100m",
+        ),
+        (
+            {"type": "port_loop_detected", "port": 2},
+            "HiSource switch port 2 detected a network loop",
+        ),
+        (
+            {"type": "port_loop_cleared", "port": 2},
+            "HiSource switch port 2 network loop cleared",
+        ),
         ({"type": "something_new", "port": 1}, "HiSource switch something_new"),
         ({"type": "link_up", "port": "x"}, "HiSource switch link_up"),
     ],

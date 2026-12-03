@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -86,7 +87,9 @@ async def test_success_refresh(
     assert coordinator.last_update_success
     assert coordinator.data.port(1).link_up is False  # type: ignore[union-attr]
     assert coordinator.last_refresh_seconds is not None
-    assert coordinator.connection_state == "online"
+    assert coordinator.connection_state == "connected"
+    assert coordinator.availability_state == "online"
+    assert coordinator.online_since is not None
     assert coordinator.consecutive_failures == 0
 
 
@@ -114,12 +117,13 @@ async def test_failure_is_unavailable_not_off(
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     assert not coordinator.last_update_success
-    assert coordinator.connection_state == "degraded"
+    assert coordinator.connection_state == "disconnected"
+    assert coordinator.availability_state == "online"
     assert hass.states.get("switch.lab_switch_port_1_enabled").state == "unavailable"  # type: ignore[union-attr]
     link = hass.states.get("binary_sensor.lab_switch_port_1_link")
     assert link is not None
     assert link.state == "unavailable"
-    assert hass.states.get("sensor.lab_switch_connection").state == "degraded"  # type: ignore[union-attr]
+    assert hass.states.get("sensor.lab_switch_connection").state == "disconnected"  # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize(
@@ -201,7 +205,8 @@ async def test_single_warning_at_three_failures(
         and "consecutive" in r.getMessage()
     ]
     assert len(warnings) == 1
-    assert coordinator.connection_state == "offline"
+    assert coordinator.connection_state == "disconnected"
+    assert coordinator.availability_state == "offline"
     assert coordinator.last_error_class == "CannotConnectError"
 
 
@@ -212,10 +217,11 @@ async def test_unreachable_then_recovered_events(
     fake_port.async_fetch.side_effect = CannotConnectError
     for _ in range(5):
         await coordinator.async_refresh()
-    assert _kinds(events) == [(0, "device_unreachable")]
+    assert _kinds(events) == [(0, "device_unreachable"), (0, "node_offline")]
     fake_port.async_fetch.side_effect = None
     await coordinator.async_refresh()
-    assert _kinds(events)[-1] == (0, "device_recovered")
+    assert _kinds(events)[-2:] == [(0, "device_recovered"), (0, "node_online")]
+    assert coordinator.availability_state == "online"
 
 
 async def test_auth_failure(
@@ -420,17 +426,24 @@ async def test_reboot_marks_unavailable_and_recovers(
     assert (0, "device_unreachable") not in _kinds(events)
     fake_port.async_fetch.side_effect = None
     await coordinator.async_refresh()
-    assert _kinds(events) == [(0, "device_rebooted")]
+    assert _kinds(events) == [
+        (0, "node_reboot_requested"),
+        (0, "node_rebooted"),
+    ]
+    assert coordinator.availability_state == "online"
     assert coordinator.last_update_success
 
 
 async def test_reboot_recovery_without_failures(
     coordinator: HiSourceCoordinator, events: Events
 ) -> None:
-    """A first successful refresh after the reboot emits device_rebooted."""
+    """A first successful refresh after the reboot emits node_rebooted."""
     await coordinator.async_reboot()
     await coordinator.async_refresh()
-    assert _kinds(events) == [(0, "device_rebooted")]
+    assert _kinds(events) == [
+        (0, "node_reboot_requested"),
+        (0, "node_rebooted"),
+    ]
 
 
 async def test_clear_counters_calls_once_and_refreshes(
@@ -475,3 +488,53 @@ async def test_refresh_never_overlaps(
         coordinator.async_refresh(),
     )
     assert peak == 1
+
+
+async def test_clear_counters_emits_event(
+    coordinator: HiSourceCoordinator, events: Events
+) -> None:
+    """Resetting the counters is announced on the device."""
+    await coordinator.async_clear_counters()
+    assert (0, "counters_reset") in _kinds(events)
+
+
+async def test_firmware_change_emits_event(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock, events: Events
+) -> None:
+    """A new firmware string between refreshes emits node_firmware_updated."""
+    snapshot = make_snapshot()
+    fake_port.async_fetch.return_value = replace(
+        snapshot, identity=replace(snapshot.identity, firmware="V9")
+    )
+    await coordinator.async_refresh()
+    assert events[-1][1] == "node_firmware_updated"
+    assert events[-1][2]["previous"] == "V2.0.1_20250416"
+    assert events[-1][2]["new"] == "V9"
+
+
+async def test_no_node_online_after_blip(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock, events: Events
+) -> None:
+    """One missed refresh never announces the switch as offline or online."""
+    fake_port.async_fetch.side_effect = CannotConnectError
+    await coordinator.async_refresh()
+    fake_port.async_fetch.side_effect = None
+    await coordinator.async_refresh()
+    kinds = [kind for _, kind in _kinds(events)]
+    assert "node_offline" not in kinds
+    assert "node_online" not in kinds
+    assert "device_recovered" in kinds
+
+
+async def test_refusal_after_outage_announces_online(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock, events: Events
+) -> None:
+    """A switch that answers with a refusal after silence is online again."""
+    fake_port.async_fetch.side_effect = CannotConnectError
+    for _ in range(3):
+        await coordinator.async_refresh()
+    assert coordinator.availability_state == "offline"
+    fake_port.async_fetch.side_effect = MaxSessionsError
+    await coordinator.async_refresh()
+    assert coordinator.availability_state == "online"
+    assert _kinds(events)[-1] == (0, "node_online")

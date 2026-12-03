@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-03
+
+### Added
+
+- Added the `availability` sensor (`online` or `offline`, the physical state of the switch, offline only after three refreshes without any answer) next to the `connection_state` sensor, both on the Sensors card
+- Added the `online_since` timestamp sensor (Device online since) to the Diagnostic card with the `online_for` attribute that spells out the elapsed time in years, months, weeks, days, hours and minutes (`domain/uptime.py`)
+- Added the device events `node_online`, `node_offline`, `node_reboot_requested`, `node_firmware_updated` and `counters_reset`, and the port events `port_speed_changed`, `port_loop_detected` and `port_loop_cleared`, with Activity card sentences; the names shared with ha-linksys-velop use the same spelling
+- Added `tests/test_uptime.py` and tests for the new sensors, events, logbook sentences and the default-enabled entities
+- Added requirements PRQ-ENT-07, PRQ-ENT-08 and PRQ-ENT-09 to `docs/requirements/product.requirements.instructions.md`
+
+### Changed
+
+- **Breaking:** Split Connection from Availability: the Connection sensor now reports `connected` or `disconnected` (formerly `online`, `degraded` or `offline`) and has no entity category, so it moved from Diagnostic to Sensors
+- **Breaking:** Renamed the device event `device_rebooted` to `node_rebooted`, as in ha-linksys-velop
+- Renamed the Reboot button to Restart and listed Reset counters before it, so the critical action is last in Controls
+- Enabled the Network MAC address and Feature jumbo frame MTU diagnostics by default; entities that earlier versions registered as disabled are enabled on setup, entities disabled by the user stay disabled
+- Moved the `SPEEDS` map to `domain/models.py` so the speed sensors and the speed event share it
+- Rewrote the `README.md` API Reference with sensor and event tables, a bus event sample and automation examples, and bumped the version to `0.7.0` in `manifest.json`, `pyproject.toml` and the `README.md` badge
+
 ## [0.6.0] - 2026-12-03
 
 ### Added
@@ -141,7 +160,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.6.0...v0.7.0
+[0.6.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.4.0...v0.4.1
