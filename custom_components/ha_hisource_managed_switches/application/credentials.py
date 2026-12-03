@@ -11,6 +11,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util.hass_dict import HassKey
 
 from ..const import (
+    CONF_PINNED_FINGERPRINT,
     CONF_SSL,
     CONF_VERIFY_SSL,
     DEFAULT_SSL,
@@ -21,6 +22,7 @@ from ..const import (
 from ..domain.errors import SecretUnavailableError
 from ..domain.models import ConnectionSettings
 from ..infrastructure.cipher import SecretCipher, generate_key
+from ..infrastructure.tls import is_fingerprint
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -111,6 +113,9 @@ async def async_encrypt_settings(
         "password": await async_encrypt_secret(hass, settings.password),
         CONF_SSL: settings.ssl,
         CONF_VERIFY_SSL: settings.verify_ssl,
+        # A public value (a hash of a public certificate): kept plain. Always
+        # written, so a reconfiguration can clear an earlier pin.
+        CONF_PINNED_FINGERPRINT: settings.fingerprint or None,
     }
 
 
@@ -128,6 +133,10 @@ async def async_decrypt_settings(
         port = int(plain["port"])
     except ValueError as exc:
         raise SecretUnavailableError from exc
+    fingerprint = data.get(CONF_PINNED_FINGERPRINT)
+    if fingerprint is not None and not is_fingerprint(fingerprint):
+        # A damaged pin must never silently turn into "no pin".
+        raise SecretUnavailableError
     return ConnectionSettings(
         host=plain["host"],
         port=port,
@@ -135,6 +144,7 @@ async def async_decrypt_settings(
         password=plain["password"],
         ssl=bool(data.get(CONF_SSL, DEFAULT_SSL)),
         verify_ssl=bool(data.get(CONF_VERIFY_SSL, DEFAULT_VERIFY_SSL)),
+        fingerprint=fingerprint,
     )
 
 

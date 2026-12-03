@@ -9,7 +9,11 @@ environment or a hidden prompt and is never printed.
 
 ``HISOURCE_URL`` takes a host or an http(s) URL (a bare host means HTTP on port
 80); ``HISOURCE_HOST`` is the older spelling. ``HISOURCE_VERIFY_SSL=0`` turns the
-certificate check off for a self-signed certificate. ``HISOURCE_CYCLES=N`` repeats
+certificate check off for a self-signed certificate. ``HISOURCE_PIN=1`` pins the
+certificate the switch presents (read before the
+password is sent) and, with verification off, runs the check against that pin;
+``HISOURCE_PIN=wrong`` uses a wrong pin and expects the login to be refused with
+no password sent. ``HISOURCE_CYCLES=N`` repeats
 login, two reads and logout N times to prove that no session slot leaks. Failures
 print the error type and its cause, never the password.
 """
@@ -41,6 +45,9 @@ from custom_components.ha_hisource_managed_switches.infrastructure.adapter impor
 from custom_components.ha_hisource_managed_switches.infrastructure.client import (  # noqa: E402
     HiSourceClient,
 )
+from custom_components.ha_hisource_managed_switches.infrastructure.tls import (  # noqa: E402
+    async_fetch_fingerprint,
+)
 
 
 async def main() -> int:
@@ -60,7 +67,17 @@ async def main() -> int:
     )
     verify = os.environ.get("HISOURCE_VERIFY_SSL", "1") != "0"
     cycles = max(1, int(os.environ.get("HISOURCE_CYCLES", "1")))
-    settings = ConnectionSettings(host, port, user, password, ssl, verify)
+    pin = os.environ.get("HISOURCE_PIN", "")
+    fingerprint = None
+    if pin and ssl and not verify:
+        fingerprint = (
+            "0" * 64 if pin == "wrong" else await async_fetch_fingerprint(host, port)
+        )
+        print(
+            "pin:",
+            "wrong (expect a refusal)" if pin == "wrong" else "read from the switch",
+        )
+    settings = ConnectionSettings(host, port, user, password, ssl, verify, fingerprint)
     print(f"target: {'https' if ssl else 'http'}://{host}:{port} (verify={verify})")
     snapshot = None
     try:

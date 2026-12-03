@@ -195,3 +195,5 @@ class ConnectionSettings:
     password: str = field(repr=False)
     ssl: bool
     verify_ssl: bool
+    # SHA-256 hex of the pinned certificate; used with ssl on and verify_ssl off.
+    fingerprint: str | None = None

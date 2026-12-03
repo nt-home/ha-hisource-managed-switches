@@ -1,5 +1,5 @@
 # HiSource Managed Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.1.1-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.2.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connection and Availability sensors, System Information and System Config diagnostics, restart and counter-reset buttons, a Network clients count with optional client join and leave events and presence trackers, and automation events.
 
@@ -28,7 +28,9 @@ Home Assistant custom integration that monitors and controls HiSource S21 manage
 - Names the hub like the ha-linksys-velop integration: `HiSource <model> <last 4 characters of the serial>` (for example `HiSource AN8855 1234`); the device keeps the name set on the switch.
 - Lists link changes, outages, restarts, firmware updates and failed sign-ins on the Activity card of the device page as short sentences (for example `Lab switch port 3 link is down`).
 - Names entities by group so the device page lists them in priority order: Availability, Connection, Device events (Sensors card); Device, Feature, Network, then Port N (Diagnostic card); ports, Reset counters, then Restart (Controls card).
-- Sets up a switch on one connection page (host, port, user name, password, Use SSL, Verify SSL certificate); Home Assistant then asks for the device name and area in one step.
+- Pins the switch certificate (on by default, used with Use SSL on and Verify SSL certificate off): setup reads the certificate the switch presents, keeps its SHA-256 fingerprint and refuses any other certificate afterwards, before the password is sent. After a switch reset or certificate renewal a repair issue appears; run Reconfigure with **Pin the switch certificate** on to pin the new certificate once you have confirmed the change.
+- Stores the host, port, user name and password encrypted, decrypts them only when a connection is built, and ships a CycloneDX software bill of materials and a provenance attestation with every release.
+- Sets up a switch on one connection page (host, port, user name, password, Use SSL, Verify SSL certificate, Pin the switch certificate); Home Assistant then asks for the device name and area in one step.
 - Reconfigures the connection and sets the refresh intervals, protected ports and area on one options page with collapsible sections.
 
 ## Prerequisites
@@ -54,12 +56,13 @@ pip install -r requirements_test.txt
 
 The integration is configured through the Home Assistant user interface (config flow). No environment variables are used.
 
-- **Setup** is one page with these fields: Host, Port, User name, Password, Use SSL and Verify SSL certificate. After the switch is validated, Home Assistant's own Name and assign dialog sets the device name and area.
+- **Setup** is one page with these fields: Host, Port, User name, Password, Use SSL, Verify SSL certificate and Pin the switch certificate. After the switch is validated, Home Assistant's own Name and assign dialog sets the device name and area.
   - Host accepts a host name, an IP address or a full URL such as `https://switch.example.org`; a URL sets SSL and the port (443 for `https`, 80 for `http`).
   - Port is optional; leave it empty to use 80 (443 with SSL).
   - User name defaults to `admin`. User name and password are at most 16 characters.
-  - Use SSL is on by default; switch it off if the switch or proxy listens on plain HTTP. Verify SSL certificate is on by default and is used only with Use SSL; turn it off only for a self-signed certificate, and while it is off a repair issue stays raised.
-- **Reconfigure** (Devices & services, the switch, Reconfigure) shows the same fields except the user name. Leave the password empty to keep the stored one; enter it again when you change the host, port or SSL setting. The switch must keep the same MAC address.
+  - Use SSL is on by default; switch it off if the switch or proxy listens on plain HTTP. Verify SSL certificate is on by default and is used only with Use SSL; turn it off only for a self-signed certificate, and while it is off without a pin a repair issue stays raised.
+  - Pin the switch certificate is on by default and is used only with Use SSL on and Verify SSL certificate off: the certificate the switch presents is read once, before the password is sent, and every later connection must present the same one. Verification replaces the pin.
+- **Reconfigure** (Devices & services, the switch, Reconfigure) shows the same fields except the user name. Turn Pin the switch certificate on to pin the certificate the switch presents now, replacing the earlier pin (needed after a switch reset or certificate renewal); turn it off to remove the pin. Leave the password empty to keep the stored one; enter it again when you change the host, port or SSL setting. The switch must keep the same MAC address.
 - **Options** (Configure) is one page with collapsible sections, Device first. Saving reloads the switch.
   - Device, Area: the area of the switch; clear it to remove the switch from its area.
   - Refresh, Status refresh: port configuration, link status and counters, 10 to 600 seconds, default 30 (`scan_interval`).
@@ -89,6 +92,7 @@ The integration is configured through the Home Assistant user interface (config 
   - Cannot connect: check host, port, SSL and that the switch answers in a browser. An `HTTP 502` from a proxy means the proxy cannot reach the switch or is missing the header mappings above.
   - Invalid authentication: re-enter the password when Home Assistant asks, or check the user name; both are at most 16 characters.
   - No free session: close other sessions on the switch and reload the integration.
+  - Certificate changed (repair issue): the switch presented another certificate than the pinned one and Home Assistant sent no password. This is expected after a certificate renewal; if you changed nothing, someone may be impersonating the switch. Run Reconfigure with Pin the switch certificate on once you have confirmed the change.
   - Certificate error: install a valid certificate, or turn off Verify SSL certificate for a self-signed one (a repair issue then stays raised).
   - Different switch at the address: the MAC address no longer matches; reconfigure the entry with the right address.
   - Stored login cannot be read: the key store is missing or damaged; remove the switch and add it again.
@@ -236,6 +240,8 @@ automation:
 ```
 
 **Upgrading from 0.6.x.** The device event `device_rebooted` is now `node_rebooted`, the Connection sensor states `online`, `degraded` and `offline` are now `connected` and `disconnected`, and the Reboot button is named Restart; update automations that use the old names.
+
+**Upgrading to 1.2.0.** Existing switches keep working; switches with Use SSL on and Verify SSL certificate off have no pin yet and keep the repair issue until you run Reconfigure with Pin the switch certificate on.
 
 **Upgrading to 1.0.0.** Verify SSL certificate is now on by default for new setups; existing switches keep the value they were set up with. Audit lines now include the user id and failures, and a failed login no longer keeps a session slot on the switch.
 

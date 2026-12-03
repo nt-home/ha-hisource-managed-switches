@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from ..domain.errors import ParseError, UnsupportedDeviceError
 from ..domain.validation import validate_credential, validate_host, validate_port
+from ..infrastructure.tls import async_fetch_fingerprint
 from .factory import create_adapter
 
 if TYPE_CHECKING:
@@ -35,3 +36,14 @@ async def async_probe_device(
         raise UnsupportedDeviceError from exc
     finally:
         await adapter.async_close()
+
+
+async def async_pin_certificate(host: str, port: int) -> str:
+    """Return the fingerprint of the certificate the switch presents now.
+
+    Raises:
+        CannotConnectError: The host did not present a TLS certificate.
+    """
+    validate_host(host)
+    validate_port(port)
+    return await async_fetch_fingerprint(host, port)

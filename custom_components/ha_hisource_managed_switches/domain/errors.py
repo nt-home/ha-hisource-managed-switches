@@ -23,6 +23,10 @@ class CertificateError(DeviceError):
     """The TLS certificate of the switch could not be verified."""
 
 
+class CertificateMismatchError(DeviceError):
+    """The switch presented another certificate than the pinned one."""
+
+
 class MaxSessionsError(DeviceError):
     """The switch refused the login because all session slots are in use."""
 

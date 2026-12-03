@@ -34,13 +34,15 @@ from .application.credentials import (
     async_decrypt_settings,
     async_encrypt_settings,
 )
-from .application.onboarding import async_probe_device
+from .application.onboarding import async_pin_certificate, async_probe_device
 from .const import (
     CONF_AREA_ID,
+    CONF_PIN_CERTIFICATE,
     CONF_SSL,
     CONF_VERIFY_SSL,
     CONFIG_ENTRY_MINOR_VERSION,
     DEFAULT_CONSIDER_HOME,
+    DEFAULT_PIN_CERTIFICATE,
     DEFAULT_PORT_HTTP,
     DEFAULT_PORT_HTTPS,
     DEFAULT_SCAN_INTERVAL,
@@ -69,6 +71,7 @@ from .const import (
 from .domain.errors import (
     CannotConnectError,
     CertificateError,
+    CertificateMismatchError,
     DeviceError,
     InvalidAuthError,
     InvalidHostError,
@@ -131,6 +134,9 @@ USER_SCHEMA = probatio.Schema(
         probatio.Required(
             CONF_VERIFY_SSL, default=DEFAULT_VERIFY_SSL
         ): BooleanSelector(),
+        probatio.Required(
+            CONF_PIN_CERTIFICATE, default=DEFAULT_PIN_CERTIFICATE
+        ): BooleanSelector(),
     }
 )
 REAUTH_SCHEMA = probatio.Schema(
@@ -144,6 +150,7 @@ RECONFIGURE_SCHEMA = probatio.Schema(
         probatio.Optional(probatio.Secret(CONF_PASSWORD)): _PASSWORD,
         probatio.Required(CONF_SSL): BooleanSelector(),
         probatio.Required(CONF_VERIFY_SSL): BooleanSelector(),
+        probatio.Required(CONF_PIN_CERTIFICATE): BooleanSelector(),
     }
 )
 
@@ -154,6 +161,7 @@ def _error_key(exc: DeviceError) -> str:
         (InvalidHostError, "invalid_host"),
         (InvalidInputError, "invalid_input"),
         (InvalidAuthError, "invalid_auth"),
+        (CertificateMismatchError, "certificate_changed"),
         (CertificateError, "certificate_error"),
         (MaxSessionsError, "max_sessions"),
         (UnsupportedDeviceError, "unsupported_device"),
@@ -202,6 +210,22 @@ def _settings_from_input(
     )
 
 
+async def _async_with_pin(
+    settings: ConnectionSettings, *, pin: bool, keep: str | None = None
+) -> ConnectionSettings:
+    """Return the settings with the certificate pin the form asks for.
+
+    A pin only applies to HTTPS without verification (verification replaces it).
+    ``keep`` is an earlier pin that stays; without it the certificate the switch
+    presents now is read, before any password is sent (trust on first use).
+    """
+    if not settings.ssl or settings.verify_ssl:
+        return replace(settings, fingerprint=None)
+    if keep is None and pin:
+        keep = await async_pin_certificate(settings.host, settings.port)
+    return replace(settings, fingerprint=keep)
+
+
 def _without_password(user_input: Mapping[str, Any] | None) -> dict[str, Any] | None:
     """Return the input without the password, so a form never shows it again."""
     if user_input is None:
@@ -213,7 +237,8 @@ def _audit_certificate_bypass(
     settings: ConnectionSettings, entry_id: str | None = None
 ) -> None:
     if settings.ssl and not settings.verify_ssl:
-        audit("certificate_verification", "disabled", entry_id)
+        outcome = "pinned" if settings.fingerprint else "disabled"
+        audit("certificate_verification", outcome, entry_id)
 
 
 def _target_changed(settings: ConnectionSettings, current: ConnectionSettings) -> bool:
@@ -259,6 +284,9 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
             try:
                 settings = _settings_from_input(
                     user_input, user_input[CONF_USERNAME], user_input[CONF_PASSWORD]
+                )
+                settings = await _async_with_pin(
+                    settings, pin=bool(user_input[CONF_PIN_CERTIFICATE])
                 )
             except DeviceError as exc:
                 errors["base"] = _error_key(exc)
@@ -347,6 +375,10 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
             )
             if not typed and _target_changed(settings, current):
                 return "password_required"
+            # No earlier pin is kept: with the switch on this re-pins.
+            settings = await _async_with_pin(
+                settings, pin=bool(user_input[CONF_PIN_CERTIFICATE])
+            )
             identity = await async_probe_device(self.hass, settings)
         except DeviceError as exc:
             return _error_key(exc)
@@ -367,6 +399,7 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
             CONF_PORT: current.port,
             CONF_SSL: current.ssl,
             CONF_VERIFY_SSL: current.verify_ssl,
+            CONF_PIN_CERTIFICATE: current.fingerprint is not None,
         }
         if user_input is not None:
             probe = await self._async_probe_reconfigure(user_input, current)

@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-03
+
+### Added
+
+- Added certificate pinning: with Use SSL on and Verify SSL certificate off, setup and Reconfigure read the SHA-256 fingerprint of the certificate the switch presents (before any password is sent) and the client refuses any other certificate afterwards
+- Added the **Pin the switch certificate** option (on by default) to the setup and Reconfigure forms; in Reconfigure it re-pins the current certificate after a switch reset or certificate renewal, and turning it off removes the pin
+- Added the `certificate_changed` repair issue, the `certificate_changed` error and exception message, and the `certificate` audit record with outcomes `mismatch` and `pinned`, none of which log fingerprints or addresses
+- Added `infrastructure/tls.py` (fingerprint reading), `CertificateMismatchError`, the plain `pinned_fingerprint` entry value and `async_pin_certificate`
+- Added `tests/test_pinning.py` (real TLS server, enforcement, flows, issues, diagnostics) and the `HISOURCE_PIN` option of `tools/live_readonly_check.py`
+
+### Changed
+
+- Changed the `certificate_verification_disabled` repair issue so that it is not raised while the certificate is pinned, and named the switch in its title
+- Changed the diagnostics download to redact `pinned_fingerprint`
+- Bumped the version to `1.2.0` in `manifest.json`, `pyproject.toml` and the `README.md` badge, and documented pinning in `README.md` and `SECURITY.md`
+
 ## [1.1.1] - 2026-12-03
 
 ### Changed
@@ -234,7 +250,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v0.8.0...v1.0.0

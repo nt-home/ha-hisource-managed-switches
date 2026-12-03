@@ -12,6 +12,7 @@ import aiohttp
 from ..domain.errors import (
     CannotConnectError,
     CertificateError,
+    CertificateMismatchError,
     InvalidAuthError,
     MaxSessionsError,
 )
@@ -78,6 +79,13 @@ class HiSourceClient:
         host = f"[{settings.host}]" if ":" in settings.host else settings.host
         self._base = f"{scheme}://{host}:{settings.port}"
         self._session = session
+        # Pin the certificate only for an unverified HTTPS endpoint; a verified
+        # certificate chain replaces the pin. ``ssl=True`` keeps the session setting.
+        self._pin = (
+            aiohttp.Fingerprint(bytes.fromhex(settings.fingerprint))
+            if settings.ssl and not settings.verify_ssl and settings.fingerprint
+            else None
+        )
         self._username = settings.username
         self._password = settings.password
         self._lock = asyncio.Lock()
@@ -101,11 +109,18 @@ class HiSourceClient:
                 headers = {"Cookie": self._cookie} if self._cookie else None
                 if data is None:
                     response = await self._session.get(
-                        url, headers=headers, allow_redirects=False
+                        url,
+                        headers=headers,
+                        allow_redirects=False,
+                        ssl=self._pin or True,
                     )
                 else:
                     response = await self._session.post(
-                        url, data=data, headers=headers, allow_redirects=False
+                        url,
+                        data=data,
+                        headers=headers,
+                        allow_redirects=False,
+                        ssl=self._pin or True,
                     )
                 async with response:
                     if data is not None:
@@ -123,6 +138,10 @@ class HiSourceClient:
                         # proof that the credentials are wrong.
                         raise CannotConnectError(f"HTTP {response.status}")
                     raw = await _read_body(response)
+        except aiohttp.ServerFingerprintMismatch:
+            # No message and no cause: the aiohttp error holds both fingerprints
+            # and the address, which must never reach a log.
+            raise CertificateMismatchError from None
         except aiohttp.ClientConnectorCertificateError as exc:
             raise CertificateError from exc
         except (aiohttp.ClientError, TimeoutError, OSError) as exc:
@@ -174,7 +193,9 @@ class HiSourceClient:
         async with self._lock:
             # A login whose follow-up check failed still holds a session slot.
             if self._logged_in or self._cookie:
-                with contextlib.suppress(CannotConnectError, CertificateError):
+                with contextlib.suppress(
+                    CannotConnectError, CertificateError, CertificateMismatchError
+                ):
                     await self._fetch(PATH_LOGOUT)
                 self._logged_in = False
             self._cookie = None
