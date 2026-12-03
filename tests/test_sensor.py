@@ -20,12 +20,12 @@ from .conftest import MAC, make_snapshot
 
 P = "sensor.lab_switch_port_"
 DISABLED = (
-    "duplex",
-    "flow_control",
-    "sent",
-    "received",
-    "packets_sent",
-    "packets_received",
+    "link_duplex",
+    "link_flow_control",
+    "traffic_sent",
+    "traffic_received",
+    "traffic_packets_sent",
+    "traffic_packets_received",
 )
 
 
@@ -65,10 +65,10 @@ async def test_disabled_by_default(
         entry = registry.async_get(f"{P}1_{suffix}")
         assert entry is not None, suffix
         assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
-    assert hass.states.get(f"{P}1_speed") is not None
-    assert hass.states.get(f"{P}1_duplex") is None
+    assert hass.states.get(f"{P}1_link_speed") is not None
+    assert hass.states.get(f"{P}1_link_duplex") is None
     for entity_id in (
-        "sensor.lab_switch_firmware",
+        "sensor.lab_switch_device_firmware",
         "sensor.lab_switch_connection",
     ):
         assert hass.states.get(entity_id) is not None
@@ -82,7 +82,7 @@ async def test_speed_mapping(
     hass: HomeAssistant, loaded: MockConfigEntry, port: int, state: str, raw: int
 ) -> None:
     """Speed codes map to enum options and keep the raw code."""
-    sensor = _get(hass, f"{P}{port}_speed")
+    sensor = _get(hass, f"{P}{port}_link_speed")
     assert sensor.state == state
     assert sensor.attributes["raw_code"] == raw
     assert sensor.attributes["device_class"] == "enum"
@@ -105,7 +105,7 @@ async def test_all_speed_codes(
     fake_port.async_fetch.return_value = replace(snapshot, ports=ports)
     await loaded.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    assert _get(hass, f"{P}1_speed").state == expected
+    assert _get(hass, f"{P}1_link_speed").state == expected
 
 
 async def test_unknown_speed_code_is_unknown_with_raw(
@@ -117,7 +117,7 @@ async def test_unknown_speed_code_is_unknown_with_raw(
     fake_port.async_fetch.return_value = replace(snapshot, ports=ports)
     await loaded.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    sensor = _get(hass, f"{P}1_speed")
+    sensor = _get(hass, f"{P}1_link_speed")
     assert sensor.state == STATE_UNKNOWN
     assert sensor.attributes["raw_code"] == 9
 
@@ -126,7 +126,7 @@ async def test_none_when_link_down(
     hass: HomeAssistant, loaded: MockConfigEntry
 ) -> None:
     """Live values are unknown with no raw code while the link is down."""
-    for suffix in ("speed", "duplex", "flow_control"):
+    for suffix in ("link_speed", "link_duplex", "link_flow_control"):
         sensor = _get(hass, f"{P}4_{suffix}")
         assert sensor.state == STATE_UNKNOWN
         assert "raw_code" not in sensor.attributes
@@ -136,10 +136,10 @@ async def test_duplex_and_flow_control(
     hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
 ) -> None:
     """Duplex and flow control map to enum options."""
-    assert _get(hass, f"{P}1_duplex").state == "full"
-    assert _get(hass, f"{P}1_duplex").attributes["raw_code"] == 1
-    assert _get(hass, f"{P}1_flow_control").state == "off"
-    assert "raw_code" not in _get(hass, f"{P}1_flow_control").attributes
+    assert _get(hass, f"{P}1_link_duplex").state == "full"
+    assert _get(hass, f"{P}1_link_duplex").attributes["raw_code"] == 1
+    assert _get(hass, f"{P}1_link_flow_control").state == "off"
+    assert "raw_code" not in _get(hass, f"{P}1_link_flow_control").attributes
     snapshot = make_snapshot()
     ports = (
         replace(snapshot.ports[0], duplex_code=0, flow_control_on=True),
@@ -148,20 +148,25 @@ async def test_duplex_and_flow_control(
     fake_port.async_fetch.return_value = replace(snapshot, ports=ports)
     await loaded.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    assert _get(hass, f"{P}1_duplex").state == "half"
-    assert _get(hass, f"{P}1_flow_control").state == "on"
+    assert _get(hass, f"{P}1_link_duplex").state == "half"
+    assert _get(hass, f"{P}1_link_flow_control").state == "on"
 
 
 async def test_counters(hass: HomeAssistant, loaded: MockConfigEntry) -> None:
     """Counters expose the 64-bit integers with a total-increasing class."""
-    assert _get(hass, f"{P}2_sent").state == "2000"
-    assert _get(hass, f"{P}2_received").state == "4000"
-    assert _get(hass, f"{P}2_packets_sent").state == "2"
-    assert _get(hass, f"{P}2_packets_received").state == "3"
-    for suffix in ("sent", "received", "packets_sent", "packets_received"):
+    assert _get(hass, f"{P}2_traffic_sent").state == "2000"
+    assert _get(hass, f"{P}2_traffic_received").state == "4000"
+    assert _get(hass, f"{P}2_traffic_packets_sent").state == "2"
+    assert _get(hass, f"{P}2_traffic_packets_received").state == "3"
+    for suffix in (
+        "traffic_sent",
+        "traffic_received",
+        "traffic_packets_sent",
+        "traffic_packets_received",
+    ):
         attrs = _get(hass, f"{P}2_{suffix}").attributes
         assert attrs["state_class"] == "total_increasing"
-    assert _get(hass, f"{P}2_sent").attributes["unit_of_measurement"] == "B"
+    assert _get(hass, f"{P}2_traffic_sent").attributes["unit_of_measurement"] == "B"
 
 
 async def test_large_counter(
@@ -175,7 +180,7 @@ async def test_large_counter(
     fake_port.async_fetch.return_value = replace(snapshot, ports=ports)
     await loaded.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    assert _get(hass, f"{P}1_packets_sent").state == str(big)
+    assert _get(hass, f"{P}1_traffic_packets_sent").state == str(big)
 
 
 async def test_device_diagnostic_sensors(
@@ -183,10 +188,10 @@ async def test_device_diagnostic_sensors(
 ) -> None:
     """Identity values are diagnostic sensors."""
     expected = {
-        "firmware": "V2.0.1_20250416",
-        "ip_address": "192.0.2.21",
-        "hardware": "AN8855",
-        "serial_number": "SN0001",
+        "device_firmware": "V2.0.1_20250416",
+        "network_ip_address": "192.0.2.21",
+        "device_hardware": "AN8855",
+        "device_serial_number": "SN0001",
     }
     registry = er.async_get(hass)
     for key, value in expected.items():
@@ -195,7 +200,7 @@ async def test_device_diagnostic_sensors(
         entry = registry.async_get(entity_id)
         assert entry is not None
         assert entry.entity_category is EntityCategory.DIAGNOSTIC
-    assert registry.async_get("sensor.lab_switch_firmware").unique_id == (  # type: ignore[union-attr]
+    assert registry.async_get("sensor.lab_switch_device_firmware").unique_id == (  # type: ignore[union-attr]
         f"{MAC}_firmware"
     )
 
@@ -209,7 +214,7 @@ async def test_empty_identity_values_unknown(
     fake_port.async_fetch.return_value = replace(snapshot, identity=identity)
     await loaded.runtime_data.async_refresh()
     await hass.async_block_till_done()
-    for key in ("serial_number", "hardware", "ip_address"):
+    for key in ("device_serial_number", "device_hardware", "network_ip_address"):
         assert _get(hass, f"sensor.lab_switch_{key}").state == STATE_UNKNOWN
 
 
@@ -222,7 +227,7 @@ async def test_connection_state_stays_available(
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     assert _get(hass, "sensor.lab_switch_connection").state == "degraded"
-    assert _get(hass, f"{P}1_speed").state == "unavailable"
+    assert _get(hass, f"{P}1_link_speed").state == "unavailable"
     for _ in range(3):
         await coordinator.async_refresh()
     await hass.async_block_till_done()
@@ -231,7 +236,7 @@ async def test_connection_state_stays_available(
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     assert _get(hass, "sensor.lab_switch_connection").state == "online"
-    assert _get(hass, f"{P}1_speed").state == "1000m"
+    assert _get(hass, f"{P}1_link_speed").state == "1000m"
 
 
 async def test_port_sensor_unavailable_when_port_missing(
@@ -243,5 +248,5 @@ async def test_port_sensor_unavailable_when_port_missing(
         replace(snapshot, ports=snapshot.ports[:2])
     )
     await hass.async_block_till_done()
-    assert _get(hass, f"{P}5_speed").state == "unavailable"
-    assert _get(hass, f"{P}1_speed").state == "1000m"
+    assert _get(hass, f"{P}5_link_speed").state == "unavailable"
+    assert _get(hass, f"{P}1_link_speed").state == "1000m"

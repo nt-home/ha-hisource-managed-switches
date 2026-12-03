@@ -12,6 +12,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -22,6 +23,7 @@ from .const import (
     DEFAULT_SCAN_INTERVAL,
     DEGRADED_AFTER_FAILURES,
     DOMAIN,
+    EVENT_BUS_NAME,
     MAX_BACKOFF_SECONDS,
     OPT_PROTECTED_PORTS,
     OPT_SCAN_INTERVAL,
@@ -120,6 +122,18 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         }
         for listener in list(self._listeners_events):
             listener(port, event_type, data)
+        self._fire_bus_event(event_type, data)
+
+    def _fire_bus_event(self, event_type: str, data: dict[str, Any]) -> None:
+        """Fire the bus event the logbook shows on the device's Activity card."""
+        payload: dict[str, Any] = {"type": event_type, **data}
+        mac = self.config_entry.unique_id
+        registry = dr.async_get(self.hass)
+        device = registry.async_get_device(identifiers={(DOMAIN, mac)}) if mac else None
+        if device is not None:
+            payload["device_id"] = device.id
+            payload["device_name"] = device.name_by_user or device.name
+        self.hass.bus.async_fire(EVENT_BUS_NAME, payload)
 
     def _emit_device(self, event_type: str) -> None:
         self._emit(0, event_type, "", event_type)

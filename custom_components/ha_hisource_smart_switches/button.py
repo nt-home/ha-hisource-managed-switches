@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
-from homeassistant.const import EntityCategory
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN
@@ -32,9 +31,12 @@ async def async_setup_entry(
 
 
 class _MaintenanceButton(HiSourceEntity, ButtonEntity):
-    """Base for dangerous actions: disabled by default, never retried."""
+    """Base for dangerous actions: disabled by default, never retried.
 
-    _attr_entity_category = EntityCategory.CONFIG
+    They have no entity category, so they share the Controls card of the device
+    page with the port switches instead of getting a Configuration card.
+    """
+
     _attr_entity_registry_enabled_default = False
 
     async def _async_run(self) -> None:

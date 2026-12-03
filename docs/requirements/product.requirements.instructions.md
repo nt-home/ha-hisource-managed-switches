@@ -344,6 +344,8 @@ Delivers the entities, all created from one shared snapshot. Per port: connectiv
 - PRQ-ENT-02: Unique identifiers follow `<mac>_port<N>_<key>`; names follow the 2026.11 naming rule that a device or entity is named once and context is added by the platform (E1).
 - PRQ-ENT-03: Traffic counters are 64-bit integers with a total-increasing state class.
 - PRQ-ENT-04: Entities are generated from the detected port count and detected features, not from a model name.
+- PRQ-ENT-05: The device page sorts the entities of each card by name, so names start with a group word that sets the group and priority order, as in the ha-linksys-velop integration: Connection, Device (firmware, hardware, serial number), Feature (switch wide settings), Network (addresses), then Port N (link, traffic, settings). The reboot and reset-counter buttons have no entity category and share the Controls card with the port switches; there is no Configuration card.
+- PRQ-ENT-06: Every port and device event is also fired on the bus as `ha_hisource_smart_switches_event` with the device id and described by a logbook platform, so the Activity card lists them as short sentences (as ha-linksys-velop does for its mesh events).
 
 ###### Business Outcome Hypothesis
 

@@ -1,5 +1,5 @@
 # HiSource Smart Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-0.5.1-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-smart-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-0.6.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-smart-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, System Information and System Config diagnostics, reboot and counter-reset buttons, and automation events.
 
@@ -19,7 +19,9 @@ Home Assistant custom integration that monitors and controls HiSource S21 manage
 - Reports System Information: MAC address, serial number, firmware, hardware version, IP address, subnet mask, gateway and DNS server.
 - Reports port configuration: configured speed, duplex and flow control, trunk group, loop state, ingress and egress speed limit, storm suppression and EEE.
 - Reports System Config: Port Isolate (VLAN mode), Loop Prevention, Jumbo Frame, port mirroring, Cloud Connection and DHCP client.
-- Provides reboot and clear-counter buttons and port and device events for automations.
+- Provides reboot and reset-counter buttons, which share the Controls card with the port switches, and port and device events for automations.
+- Lists link changes, outages, reboots and failed sign-ins on the Activity card of the device page as short sentences (for example `Lab switch port 3 link is down`).
+- Names entities by group so the device page lists them in priority order: Connection, Device, Feature, Network, then Port N (link, traffic, settings); controls list ports first, then Reboot and Reset counters.
 - Sets up a switch on one connection page (host, port, user name, password, Use SSL, Verify SSL certificate); Home Assistant then asks for the device name and area in one step.
 - Reconfigures the connection and sets the refresh intervals, protected ports and area on one options page with collapsible sections.
 
@@ -56,6 +58,9 @@ The integration is configured through the Home Assistant user interface (config 
   - Device, Area: the area of the switch; clear it to remove the switch from its area.
 - The switch web interface serves HTTP only. To use HTTPS, put a TLS-terminating reverse proxy in front of it. The switch drops a `POST` whose header names are lower case (`content-length`), so HAProxy needs `h1-case-adjust` mappings for the common headers (global) and `option h1-case-adjust-bogus-server` (backend); otherwise login fails with a connection error (`HTTP 502`).
 - All System Config reads are read-only.
+- Entity names start with a group word, because the device page sorts each card by name: Device (firmware, hardware, serial number), Feature (switch wide settings such as jumbo frame, loop prevention, port mirroring, VLAN mode), Network (addresses, DHCP client) and Port N. The same rule is used by the ha-linksys-velop integration. Existing entities keep their entity IDs; only the displayed names change.
+- The Reboot and Reset counters buttons have no entity category, so the device page shows them in Controls and has no Configuration card. They are disabled by default; enable them in the entity settings.
+- Every port and device event is also fired on the bus as `ha_hisource_smart_switches_event` (fields `type`, `port`, `previous`, `new`, `timestamp`, `device_id`, `device_name`); the logbook lists it on the device's Activity card. Home Assistant also lists entity state changes there, so a reload or restart shows entities as Unavailable.
 - Configuration entities are diagnostic. The MAC address, network addresses, per-port configuration, speed limit and storm entities are disabled by default; enable them in the entity settings.
 - Configuration files: `custom_components/ha_hisource_smart_switches/manifest.json`, `hacs.json`, `pyproject.toml`.
 

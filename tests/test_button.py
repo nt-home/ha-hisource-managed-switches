@@ -8,7 +8,7 @@ import pytest
 from homeassistant.components.button import DOMAIN as BUTTON_DOMAIN
 from homeassistant.components.button import SERVICE_PRESS
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import ATTR_ENTITY_ID, EntityCategory
+from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import entity_registry as er
@@ -21,7 +21,7 @@ from custom_components.ha_hisource_smart_switches.domain.errors import (
 from .conftest import MAC
 
 REBOOT = "button.lab_switch_reboot"
-CLEAR = "button.lab_switch_clear_counters"
+CLEAR = "button.lab_switch_reset_counters"
 
 
 @pytest.fixture
@@ -66,7 +66,7 @@ async def test_disabled_by_default(
         assert entry is not None
         assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
         assert entry.unique_id == f"{MAC}_{key}"
-        assert entry.entity_category is EntityCategory.CONFIG
+        assert entry.entity_category is None
         assert hass.states.get(entity_id) is None
 
 
