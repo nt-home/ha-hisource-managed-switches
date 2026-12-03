@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 
-from custom_components.ha_hisource_smart_switches.domain.uptime import (
+from custom_components.ha_hisource_managed_switches.domain.uptime import (
     format_online_for,
 )
 

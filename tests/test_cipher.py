@@ -5,10 +5,10 @@ from __future__ import annotations
 import pytest
 from cryptography.fernet import Fernet
 
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     SecretUnavailableError,
 )
-from custom_components.ha_hisource_smart_switches.infrastructure.cipher import (
+from custom_components.ha_hisource_managed_switches.infrastructure.cipher import (
     PREFIX,
     SecretCipher,
     generate_key,

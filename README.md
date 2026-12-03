@@ -1,5 +1,5 @@
-# HiSource Smart Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-0.7.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-smart-switches/ci.yml)
+# HiSource Managed Switches
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-0.8.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connection and Availability sensors, System Information and System Config diagnostics, restart and counter-reset buttons, and automation events.
 
@@ -36,7 +36,7 @@ Home Assistant custom integration that monitors and controls HiSource S21 manage
 
 ## Installation
 
-1. Copy `custom_components/ha_hisource_smart_switches` into the `custom_components` directory of the Home Assistant configuration, or add the repository to HACS as a custom integration repository.
+1. Copy `custom_components/ha_hisource_managed_switches` into the `custom_components` directory of the Home Assistant configuration, or add the repository to HACS as a custom integration repository.
 2. Restart Home Assistant.
 3. Install the development dependencies to run the checks:
 
@@ -62,14 +62,16 @@ The integration is configured through the Home Assistant user interface (config 
 - The switch web interface serves HTTP only. To use HTTPS, put a TLS-terminating reverse proxy in front of it. The switch drops a `POST` whose header names are lower case (`content-length`), so HAProxy needs `h1-case-adjust` mappings for the common headers (global) and `option h1-case-adjust-bogus-server` (backend); otherwise login fails with a connection error (`HTTP 502`).
 - All System Config reads are read-only.
 - Entity names start with a group word, because the device page sorts each card by name: Availability and Connection (state), Device (firmware, hardware, serial number, online since), Feature (switch wide settings such as jumbo frame, loop prevention, port mirroring, VLAN mode), Network (addresses, DHCP client) and Port N. The same rule is used by the ha-linksys-velop integration. Existing entities keep their entity IDs; only the displayed names change.
-- Controls list the port switches, then Reset counters, then Restart (the former Reboot button; its entity ID is unchanged for existing installations). Both buttons have no entity category, so the device page has no Configuration card, and they are disabled by default; enable them in the entity settings.
-- Every port and device event is also fired on the bus as `ha_hisource_smart_switches_event`; the logbook lists it on the device's Activity card. Home Assistant also lists entity state changes there, so a reload or restart shows entities as Unavailable.
+- Controls list the port switches, then Reset counters, then Restart (the former Reboot button; its entity ID is unchanged for existing installations). Both buttons have no entity category, so the device page has no Configuration card. Reset counters is enabled by default (an entity that an earlier version registered as disabled is enabled when the switch loads); Restart is disabled by default, so enable it in the entity settings.
+- Entities that do the same job as in the ha-linksys-velop integration use the same icons: Availability (power plug, crossed out while offline), Connection, Cloud connection, IP address, Firmware, Device online since and Device events.
+- This integration was renamed from HiSource Smart Switches to HiSource Managed Switches: the domain is now `ha_hisource_managed_switches`, so remove the old integration and add the switch again after updating.
+- Every port and device event is also fired on the bus as `ha_hisource_managed_switches_event`; the logbook lists it on the device's Activity card. Home Assistant also lists entity state changes there, so a reload or restart shows entities as Unavailable.
 - The Network MAC address and Feature jumbo frame MTU diagnostics are enabled by default; an entity that an earlier version registered as disabled is enabled when the switch loads, and one you disabled yourself stays disabled. Network addresses (subnet mask, gateway, DNS server), per-port configuration, speed limit and storm entities are disabled by default; enable them in the entity settings.
-- Configuration files: `custom_components/ha_hisource_smart_switches/manifest.json`, `hacs.json`, `pyproject.toml`.
+- Configuration files: `custom_components/ha_hisource_managed_switches/manifest.json`, `hacs.json`, `pyproject.toml`.
 
 ## API Reference
 
-The integration publishes events for automations in three ways: event entities (`event.<switch>_device_events` and `event.<switch>_port_<N>_events`), the bus event `ha_hisource_smart_switches_event`, and the Activity card of the device. It also registers the actions `ha_hisource_smart_switches.refresh_now` and `ha_hisource_smart_switches.rotate_secret_key`.
+The integration publishes events for automations in three ways: event entities (`event.<switch>_device_events` and `event.<switch>_port_<N>_events`), the bus event `ha_hisource_managed_switches_event`, and the Activity card of the device. It also registers the actions `ha_hisource_managed_switches.refresh_now` and `ha_hisource_managed_switches.rotate_secret_key`.
 
 **Sensors.** Both sensors stay available so an outage remains visible.
 
@@ -109,10 +111,10 @@ The switch reports no uptime of its own, so Device online since counts from the 
 
 Every event carries `port`, `previous`, `new` and `timestamp` (UTC ISO 8601). Events carry no host, password or MAC address. An event is detected between two refreshes, so its delay is at most one status refresh interval, and a change shorter than the interval is not seen. Port loop events need the slower System Config read, so they can arrive a few minutes late.
 
-**Bus event.** `ha_hisource_smart_switches_event` has the fields `type`, `port`, `previous`, `new`, `timestamp`, `device_id` and `device_name`:
+**Bus event.** `ha_hisource_managed_switches_event` has the fields `type`, `port`, `previous`, `new`, `timestamp`, `device_id` and `device_name`:
 
 ```yaml
-event_type: ha_hisource_smart_switches_event
+event_type: ha_hisource_managed_switches_event
 data:
   type: node_offline
   port: 0
@@ -147,7 +149,7 @@ automation:
   - alias: Port link up
     triggers:
       - trigger: event
-        event_type: ha_hisource_smart_switches_event
+        event_type: ha_hisource_managed_switches_event
         event_data:
           type: link_up
     actions:
@@ -205,7 +207,7 @@ automation:
 
 ## Contributing
 
-Contributions are welcome. Fork the [repository](https://github.com/nt-home/ha-hisource-smart-switches), create a branch, make your changes, and open a pull request. Run `pytest` to verify your changes before submitting.
+Contributions are welcome. Fork the [repository](https://github.com/nt-home/ha-hisource-managed-switches), create a branch, make your changes, and open a pull request. Run `pytest` to verify your changes before submitting.
 
 ## Tests
 

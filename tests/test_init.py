@@ -14,18 +14,18 @@ from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_hisource_smart_switches import async_migrate_entry
-from custom_components.ha_hisource_smart_switches.application.credentials import (
+from custom_components.ha_hisource_managed_switches import async_migrate_entry
+from custom_components.ha_hisource_managed_switches.application.credentials import (
     STORAGE_KEY,
     async_decrypt_settings,
     async_encrypt_settings,
     async_remove_key,
 )
-from custom_components.ha_hisource_smart_switches.const import (
+from custom_components.ha_hisource_managed_switches.const import (
     CONFIG_ENTRY_MINOR_VERSION,
     DOMAIN,
 )
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     CannotConnectError,
     CertificateError,
     InvalidAuthError,
@@ -228,9 +228,17 @@ async def test_integration_disabled_diagnostics_are_enabled_on_setup(
         config_entry=mock_entry,
         disabled_by=er.RegistryEntryDisabler.INTEGRATION,
     )
+    old_button = registry.async_get_or_create(
+        "button",
+        DOMAIN,
+        f"{MAC}_clear_counters",
+        config_entry=mock_entry,
+        disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+    )
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
     await hass.async_block_till_done()
     assert registry.async_get(old.entity_id).disabled_by is None  # type: ignore[union-attr]
+    assert registry.async_get(old_button.entity_id).disabled_by is None  # type: ignore[union-attr]
     assert (
         registry.async_get(user_disabled.entity_id).disabled_by  # type: ignore[union-attr]
         is er.RegistryEntryDisabler.USER

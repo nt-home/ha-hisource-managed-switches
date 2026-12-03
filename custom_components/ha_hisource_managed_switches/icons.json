@@ -34,7 +34,7 @@
         "default": "mdi:content-copy"
       },
       "cloud_connection": {
-        "default": "mdi:cloud-outline"
+        "default": "mdi:web"
       },
       "dhcp_client": {
         "default": "mdi:ip-network"
@@ -63,7 +63,7 @@
         "default": "mdi:download"
       },
       "connection_state": {
-        "default": "mdi:lan-connect"
+        "default": "mdi:router-wireless"
       },
       "port_speed_setting": {
         "default": "mdi:speedometer-medium"
@@ -111,10 +111,19 @@
         "default": "mdi:content-copy"
       },
       "availability": {
-        "default": "mdi:power-plug"
+        "default": "mdi:power-plug-off",
+        "state": {
+          "online": "mdi:power-plug"
+        }
       },
       "online_since": {
         "default": "mdi:clock-start"
+      },
+      "ip_address": {
+        "default": "mdi:ip-network"
+      },
+      "firmware": {
+        "default": "mdi:tag-text-outline"
       }
     },
     "button": {
@@ -127,7 +136,7 @@
         "default": "mdi:ethernet"
       },
       "device_event": {
-        "default": "mdi:router-network"
+        "default": "mdi:bell-ring"
       }
     }
   },

@@ -27,17 +27,17 @@ import aiohttp
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from custom_components.ha_hisource_smart_switches.domain.models import (  # noqa: E402
+from custom_components.ha_hisource_managed_switches.domain.models import (  # noqa: E402
     ConnectionSettings,
 )
-from custom_components.ha_hisource_smart_switches.domain.validation import (  # noqa: E402
+from custom_components.ha_hisource_managed_switches.domain.validation import (  # noqa: E402
     parse_endpoint,
 )
-from custom_components.ha_hisource_smart_switches.infrastructure.adapter import (  # noqa: E402
+from custom_components.ha_hisource_managed_switches.infrastructure.adapter import (  # noqa: E402
     SECTION_PAGES,
     HiSourceAdapter,
 )
-from custom_components.ha_hisource_smart_switches.infrastructure.client import (  # noqa: E402
+from custom_components.ha_hisource_managed_switches.infrastructure.client import (  # noqa: E402
     HiSourceClient,
 )
 

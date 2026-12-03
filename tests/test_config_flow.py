@@ -16,12 +16,12 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_hisource_smart_switches.application.credentials import (
+from custom_components.ha_hisource_managed_switches.application.credentials import (
     async_decrypt_settings,
 )
-from custom_components.ha_hisource_smart_switches.config_flow import _port_value
-from custom_components.ha_hisource_smart_switches.const import DOMAIN
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.config_flow import _port_value
+from custom_components.ha_hisource_managed_switches.const import DOMAIN
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     CannotConnectError,
     CertificateError,
     DeviceError,

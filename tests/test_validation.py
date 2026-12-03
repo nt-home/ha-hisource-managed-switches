@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     InvalidHostError,
     InvalidInputError,
 )
-from custom_components.ha_hisource_smart_switches.domain.validation import (
+from custom_components.ha_hisource_managed_switches.domain.validation import (
     parse_endpoint,
     validate_credential,
     validate_host,

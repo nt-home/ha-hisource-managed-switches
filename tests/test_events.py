@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from custom_components.ha_hisource_smart_switches.domain.events import diff_snapshots
-from custom_components.ha_hisource_smart_switches.domain.models import (
+from custom_components.ha_hisource_managed_switches.domain.events import diff_snapshots
+from custom_components.ha_hisource_managed_switches.domain.models import (
     PortEvent,
     Snapshot,
 )

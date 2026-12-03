@@ -9,17 +9,17 @@ import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_hisource_smart_switches.application import credentials
-from custom_components.ha_hisource_smart_switches.const import (
+from custom_components.ha_hisource_managed_switches.application import credentials
+from custom_components.ha_hisource_managed_switches.const import (
     DEFAULT_SSL,
     DEFAULT_VERIFY_SSL,
     DOMAIN,
     SENSITIVE_KEYS,
 )
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     SecretUnavailableError,
 )
-from custom_components.ha_hisource_smart_switches.infrastructure.cipher import (
+from custom_components.ha_hisource_managed_switches.infrastructure.cipher import (
     PREFIX,
     SecretCipher,
     generate_key,

@@ -1,10 +1,10 @@
-"""Shared constants for the HiSource Smart Switches integration."""
+"""Shared constants for the HiSource Managed Switches integration."""
 
 from __future__ import annotations
 
 from homeassistant.const import Platform
 
-DOMAIN = "ha_hisource_smart_switches"
+DOMAIN = "ha_hisource_managed_switches"
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,

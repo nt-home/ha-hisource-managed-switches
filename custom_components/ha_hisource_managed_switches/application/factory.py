@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from ..domain.models import ConnectionSettings
     from ..domain.ports import SwitchPort
 
-USER_AGENT = "ha-hisource-smart-switches"
+USER_AGENT = "ha-hisource-managed-switches"
 
 
 def create_adapter(

@@ -16,12 +16,14 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 from pytest_homeassistant.components.recorder.common import async_wait_recording_done
 
-from custom_components.ha_hisource_smart_switches.const import DOMAIN, EVENT_BUS_NAME
-from custom_components.ha_hisource_smart_switches.coordinator import HiSourceCoordinator
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.const import DOMAIN, EVENT_BUS_NAME
+from custom_components.ha_hisource_managed_switches.coordinator import (
+    HiSourceCoordinator,
+)
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     CannotConnectError,
 )
-from custom_components.ha_hisource_smart_switches.logbook import MAX_TEXT, describe
+from custom_components.ha_hisource_managed_switches.logbook import MAX_TEXT, describe
 
 from .conftest import MAC, make_snapshot
 

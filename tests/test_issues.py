@@ -9,13 +9,13 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_hisource_smart_switches.application.credentials import (
+from custom_components.ha_hisource_managed_switches.application.credentials import (
     async_encrypt_settings,
 )
-from custom_components.ha_hisource_smart_switches.application.issues import (
+from custom_components.ha_hisource_managed_switches.application.issues import (
     sync_certificate_issue,
 )
-from custom_components.ha_hisource_smart_switches.const import (
+from custom_components.ha_hisource_managed_switches.const import (
     CONFIG_ENTRY_MINOR_VERSION,
     DOMAIN,
     ISSUE_CERT_VERIFICATION_DISABLED,

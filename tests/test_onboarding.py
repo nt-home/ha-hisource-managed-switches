@@ -9,12 +9,12 @@ from unittest.mock import MagicMock
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.ha_hisource_smart_switches.application.audit import audit
-from custom_components.ha_hisource_smart_switches.application.onboarding import (
+from custom_components.ha_hisource_managed_switches.application.audit import audit
+from custom_components.ha_hisource_managed_switches.application.onboarding import (
     async_probe_device,
     validate_settings,
 )
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     CannotConnectError,
     InvalidAuthError,
     InvalidHostError,
@@ -112,7 +112,7 @@ async def test_flow_audit_has_no_secrets(
     fake_port.async_get_identity.side_effect = InvalidAuthError()
     with caplog.at_level(logging.DEBUG):
         result = await hass.config_entries.flow.async_init(
-            "ha_hisource_smart_switches", context={"source": SOURCE_USER}
+            "ha_hisource_managed_switches", context={"source": SOURCE_USER}
         )
         await hass.config_entries.flow.async_configure(
             result["flow_id"],

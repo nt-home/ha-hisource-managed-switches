@@ -1,1 +1,1 @@
-"""Tests for the HiSource Smart Switches integration."""
+"""Tests for the HiSource Managed Switches integration."""

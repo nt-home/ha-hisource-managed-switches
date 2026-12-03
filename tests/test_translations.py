@@ -14,11 +14,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_hisource_smart_switches.const import (
+from custom_components.ha_hisource_managed_switches.const import (
     DOMAIN,
     ISSUE_CERT_VERIFICATION_DISABLED,
 )
-from custom_components.ha_hisource_smart_switches.sensor import (
+from custom_components.ha_hisource_managed_switches.sensor import (
     DEVICE_SENSORS,
     PORT_SENSORS,
 )
@@ -56,8 +56,8 @@ def test_exception_keys_exist() -> None:
 
 def test_error_keys_exist() -> None:
     """Config flow error keys and aborts are translated."""
-    from custom_components.ha_hisource_smart_switches.config_flow import _error_key
-    from custom_components.ha_hisource_smart_switches.domain import errors
+    from custom_components.ha_hisource_managed_switches.config_flow import _error_key
+    from custom_components.ha_hisource_managed_switches.domain import errors
 
     for name in dir(errors):
         cls = getattr(errors, name)
@@ -130,3 +130,19 @@ async def test_services_match_registered_actions(hass: HomeAssistant) -> None:
 def test_sections_present(section: str) -> None:
     """The expected top-level sections exist."""
     assert section in STRINGS
+
+
+def test_icons_match_ha_linksys_velop() -> None:
+    """Entities with the same job use the same icon as in ha-linksys-velop."""
+    icons: dict[str, Any] = json.loads((ROOT / "icons.json").read_text("utf-8"))
+    entity = icons["entity"]
+    availability = entity["sensor"]["availability"]
+    assert availability["default"] == "mdi:power-plug-off"
+    assert availability["state"] == {"online": "mdi:power-plug"}
+    assert entity["sensor"]["connection_state"]["default"] == "mdi:router-wireless"
+    assert entity["sensor"]["ip_address"]["default"] == "mdi:ip-network"
+    assert entity["sensor"]["firmware"]["default"] == "mdi:tag-text-outline"
+    assert entity["sensor"]["online_since"]["default"] == "mdi:clock-start"
+    assert entity["binary_sensor"]["cloud_connection"]["default"] == "mdi:web"
+    assert entity["event"]["device_event"]["default"] == "mdi:bell-ring"
+    assert icons["services"]["refresh_now"]["service"] == "mdi:refresh"

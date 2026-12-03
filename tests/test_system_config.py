@@ -19,24 +19,24 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     CannotConnectError,
     InvalidAuthError,
     ParseError,
 )
-from custom_components.ha_hisource_smart_switches.domain.models import (
+from custom_components.ha_hisource_managed_switches.domain.models import (
     PortCounters,
     PortData,
     StormRule,
     SystemSettings,
 )
-from custom_components.ha_hisource_smart_switches.infrastructure import adapter as mod
-from custom_components.ha_hisource_smart_switches.infrastructure import parser
-from custom_components.ha_hisource_smart_switches.infrastructure.adapter import (
+from custom_components.ha_hisource_managed_switches.infrastructure import adapter as mod
+from custom_components.ha_hisource_managed_switches.infrastructure import parser
+from custom_components.ha_hisource_managed_switches.infrastructure.adapter import (
     SECTION_PAGES,
     HiSourceAdapter,
 )
-from custom_components.ha_hisource_smart_switches.infrastructure.client import (
+from custom_components.ha_hisource_managed_switches.infrastructure.client import (
     HiSourceClient,
 )
 
@@ -579,7 +579,7 @@ async def test_diagnostics_lists_flags_only(
     hass: HomeAssistant, loaded: MockConfigEntry
 ) -> None:
     """Diagnostics carry the feature flags and no network identifiers."""
-    from custom_components.ha_hisource_smart_switches.diagnostics import (
+    from custom_components.ha_hisource_managed_switches.diagnostics import (
         async_get_config_entry_diagnostics,
     )
 
