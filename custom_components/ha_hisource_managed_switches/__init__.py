@@ -21,7 +21,9 @@ from .const import (
     CONF_AREA_ID,
     DEFAULT_SLOW_INTERVAL,
     DOMAIN,
+    OPT_CLIENT_EVENTS,
     OPT_SLOW_INTERVAL,
+    OPT_TRACK_ALL,
     PLATFORMS,
 )
 from .coordinator import HiSourceConfigEntry, HiSourceCoordinator
@@ -37,6 +39,8 @@ from .services import async_register_actions
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.typing import ConfigType
+
+    from .domain.models import DeviceIdentity
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 
@@ -91,11 +95,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> 
         raise ConfigEntryNotReady(
             translation_domain=DOMAIN, translation_key="wrong_device"
         )
+    _sync_title(hass, entry, identity)
     coordinator = HiSourceCoordinator(hass, entry, client)
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     sync_certificate_issue(hass, entry)
     _enable_default_entities(hass, entry, identity.mac)
+    _prune_client_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _apply_initial_area(hass, entry, identity.mac)
 
@@ -105,7 +111,36 @@ _ENABLED_BY_DEFAULT: tuple[tuple[str, str], ...] = (
     ("sensor", "mac_address"),
     ("sensor", "jumbo_mtu"),
     ("button", "clear_counters"),
+    ("button", "reboot"),
 )
+
+
+def _sync_title(
+    hass: HomeAssistant, entry: HiSourceConfigEntry, identity: DeviceIdentity
+) -> None:
+    """Give an entry that still has the old title the name ha-linksys-velop style.
+
+    Earlier versions titled the hub with the raw name of the switch (or its MAC
+    suffix). A title the user chose is never touched.
+    """
+    legacy = {identity.name, f"HiSource {identity.mac[-5:]}"}
+    if entry.title in legacy and entry.title != identity.title:
+        hass.config_entries.async_update_entry(entry, title=identity.title)
+
+
+def _prune_client_entities(hass: HomeAssistant, entry: HiSourceConfigEntry) -> None:
+    """Remove the client entities while their option is off, like ha-linksys-velop."""
+    registry = er.async_get(hass)
+    events_on = bool(entry.options.get(OPT_CLIENT_EVENTS, False))
+    track_on = bool(entry.options.get(OPT_TRACK_ALL, False))
+    for item in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if (
+            (item.domain == "event" and item.unique_id.endswith("_client_events"))
+            and (not events_on)
+            or item.domain == "device_tracker"
+            and not track_on
+        ):
+            registry.async_remove(item.entity_id)
 
 
 def _enable_default_entities(

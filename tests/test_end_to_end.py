@@ -33,7 +33,7 @@ async def test_full_lifecycle(hass: HomeAssistant, fake_port: MagicMock) -> None
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     assert entry.state is ConfigEntryState.LOADED
     assert entry.unique_id == MAC
-    assert entry.title == "Lab switch"
+    assert entry.title == "HiSource AN8855 0001"
     assert PASSWORD not in repr(entry.data)
 
     assert len(hass.states.async_all("switch")) == 5

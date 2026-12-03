@@ -93,7 +93,7 @@ async def test_identity_is_cached_then_refreshed(
 
 
 async def test_fetch_builds_snapshot_with_three_requests(rig: Rig) -> None:
-    """A warm fetch needs exactly three sequential requests."""
+    """A warm fetch needs three sequential requests plus the MAC table scan."""
     adapter, emu = rig
     snapshot = await adapter.async_fetch()
     assert snapshot.identity.name == "Lab switch"
@@ -109,6 +109,8 @@ async def test_fetch_builds_snapshot_with_three_requests(rig: Rig) -> None:
         "/sys_portsetting.html",
         "/portCur.xml",
         "/mibState.xml",
+        "/freshdynamicmac.cgi",
+        "/dynamicmacentry.xml",
     ]
     assert emu.max_concurrent == 1
 

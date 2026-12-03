@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..domain.errors import ParseError
 from ..domain.models import (
+    ClientEntry,
     DeviceIdentity,
     JumboFrame,
     LoopPrevention,
@@ -28,6 +29,14 @@ STUB_MAX_LENGTH = 400
 MAX_TEXT_LENGTH = 64
 MAX_PORTS = 64
 MAX_COUNTER = 2**64 - 1
+# Results of ``dynamicmacentry.xml``: 4 and 6 mean more entries follow, 5 and 7 mean
+# the table (or its last page) is complete.
+CLIENT_MORE = frozenset({4, 6})
+CLIENT_DONE = frozenset({5, 7})
+MAX_CLIENT_ROWS = 16
+_CLIENT_ROW_RE = re.compile(
+    r"^\d{1,4},([0-9A-Fa-f]{12}),(0[xX][0-9A-Fa-f]{1,8}),\d{1,6}$"
+)
 
 VAR_SYSTEM_INFO = "data_info"
 VAR_PORT_SETTINGS = "all_info"
@@ -402,3 +411,36 @@ def parse_vlan_mode(body: str) -> str:
 def parse_cloud(body: str) -> bool:
     """Parse ``cfg_CloudConnection.html``: True when Cloud Connection is on."""
     return _flag(parse_inline_object(body, "mqttd_ds").get("enable"), "enable")
+
+
+def parse_clients(
+    body: str, count: int, own_mac: str
+) -> tuple[bool, list[ClientEntry]]:
+    """Parse one ``dynamicmacentry.xml`` answer into ``(complete, entries)``.
+
+    The answer is ``result;rows;vid,mac,0x<port bits>,age;...``. An unfinished
+    scan answers with another result code and no rows; that is not an error, the
+    caller polls again. Bit N of the port bitmap is port N (bit 0 is the CPU port).
+    Entries without a front panel port and the switch's own address are dropped.
+    """
+    check_size(body)
+    parts = body.strip().split(";")
+    if len(parts) < 2 or not parts[0].strip().isdecimal():  # noqa: PLR2004
+        raise ParseError("clients")
+    result = int(parts[0])
+    if result not in CLIENT_MORE | CLIENT_DONE:
+        return False, []
+    rows = parts[1].strip()
+    if not rows.isdecimal() or int(rows) > MAX_CLIENT_ROWS:
+        raise ParseError("clients")
+    entries: list[ClientEntry] = []
+    for raw in parts[2 : 2 + int(rows)]:
+        match = _CLIENT_ROW_RE.match(raw.strip())
+        if match is None:
+            raise ParseError("clients")
+        mac = normalize_mac(match.group(1))
+        bits = int(match.group(2), 16)
+        port = next((n for n in range(1, count + 1) if bits & (1 << n)), None)
+        if port is not None and mac != own_mac:
+            entries.append(ClientEntry(mac, port))
+    return result in CLIENT_DONE, entries

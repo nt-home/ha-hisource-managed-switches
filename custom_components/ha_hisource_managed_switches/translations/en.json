@@ -105,6 +105,20 @@
             "data_description": {
               "area_id": "Area of the switch."
             }
+          },
+          "clients": {
+            "name": "Clients",
+            "description": "Optional client events and device trackers. Client addresses then appear in Home Assistant. The switch only knows MAC addresses, learned on its ports.",
+            "data": {
+              "client_events": "Client join and leave events",
+              "track_all_clients": "Track all clients",
+              "consider_home": "Consider home (seconds)"
+            },
+            "data_description": {
+              "client_events": "Fire a client joined or left event on the port each client connects to. Events include the client's MAC address.",
+              "track_all_clients": "Create a presence tracker (disabled by default) for every client.",
+              "consider_home": "How long a client stays home after it disconnects."
+            }
           }
         }
       }
@@ -329,6 +343,9 @@
       },
       "online_since": {
         "name": "Device online since"
+      },
+      "clients_total": {
+        "name": "Network clients"
       }
     },
     "button": {
@@ -370,6 +387,17 @@
               "node_firmware_updated": "Firmware updated",
               "counters_reset": "Counters reset",
               "authentication_failed": "Authentication failed"
+            }
+          }
+        }
+      },
+      "client_events": {
+        "name": "Network client activity",
+        "state_attributes": {
+          "event_type": {
+            "state": {
+              "client_joined": "Client joined",
+              "client_left": "Client left"
             }
           }
         }

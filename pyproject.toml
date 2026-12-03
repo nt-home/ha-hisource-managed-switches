@@ -1,6 +1,6 @@
 [project]
 name = "ha-hisource-managed-switches"
-version = "1.0.0"
+version = "1.1.0"
 description = "Home Assistant integration for HiSource managed switches"
 requires-python = ">=3.14"
 license = { text = "MIT" }

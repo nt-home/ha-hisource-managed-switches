@@ -619,7 +619,8 @@ async def test_no_refresh_exceeds_the_request_budget(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Steady-state refreshes use at most the identity page or one System Config
-    page plus the three core requests, even when everything ages out together.
+    page plus the three core requests and the two MAC table requests, even when
+    everything ages out together.
     """
     adapter, emulator = rig
     await adapter.async_fetch()
@@ -629,4 +630,4 @@ async def test_no_refresh_exceeds_the_request_budget(
         clock += mod.SECTION_MAX_AGE_SECONDS + 1
         emulator.requests.clear()
         await adapter.async_fetch()
-        assert len(emulator.requests) <= 4
+        assert len(emulator.requests) <= 6

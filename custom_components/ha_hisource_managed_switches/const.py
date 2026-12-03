@@ -8,6 +8,7 @@ DOMAIN = "ha_hisource_managed_switches"
 PLATFORMS: list[Platform] = [
     Platform.BINARY_SENSOR,
     Platform.BUTTON,
+    Platform.DEVICE_TRACKER,
     Platform.EVENT,
     Platform.SENSOR,
     Platform.SWITCH,
@@ -22,12 +23,16 @@ CONF_AREA_ID = "area_id"
 SECTION_REFRESH = "refresh"
 SECTION_PORTS = "ports"
 SECTION_DEVICE = "device"
+SECTION_CLIENTS = "clients"
 SENSITIVE_KEYS = ("host", "port", "username", "password")
 
 # Options keys.
 OPT_SCAN_INTERVAL = "scan_interval"
 OPT_SLOW_INTERVAL = "slow_interval"
 OPT_PROTECTED_PORTS = "protected_ports"
+OPT_CLIENT_EVENTS = "client_events"
+OPT_TRACK_ALL = "track_all_clients"
+OPT_CONSIDER_HOME = "consider_home"
 
 DEFAULT_USERNAME = "admin"
 DEFAULT_PORT_HTTP = 80
@@ -36,6 +41,9 @@ DEFAULT_SSL = True
 DEFAULT_VERIFY_SSL = True
 MAX_CREDENTIAL_LENGTH = 16
 
+DEFAULT_CONSIDER_HOME = 180
+MIN_CONSIDER_HOME = 0
+MAX_CONSIDER_HOME = 3600
 DEFAULT_SCAN_INTERVAL = 30
 MIN_SCAN_INTERVAL = 10
 MAX_SCAN_INTERVAL = 600
@@ -65,6 +73,8 @@ PORT_EVENT_TYPES = [
     "port_loop_detected",
     "port_loop_cleared",
 ]
+# Client activity, with the names ha-linksys-velop uses for the same events.
+CLIENT_EVENT_TYPES = ["client_joined", "client_left"]
 # Names shared with ha-linksys-velop (node_*, authentication_failed) keep the same
 # spelling there so automations read alike across both integrations.
 DEVICE_EVENT_TYPES = [

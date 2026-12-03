@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.event import EventEntity
 
-from .const import DEVICE_EVENT_TYPES, PORT_EVENT_TYPES
+from .const import CLIENT_EVENT_TYPES, DEVICE_EVENT_TYPES, PORT_EVENT_TYPES
 from .entity import HiSourceEntity
 
 if TYPE_CHECKING:
@@ -23,12 +23,14 @@ async def async_setup_entry(
     entry: HiSourceConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add one event entity per port and one for the device."""
+    """Add one event entity per port, one for the device and, if on, for clients."""
     coordinator = entry.runtime_data
     entities: list[EventEntity] = [
         PortEvent(coordinator, port.number) for port in coordinator.data.ports
     ]
     entities.append(DeviceEvent(coordinator))
+    if coordinator.client_events_enabled:
+        entities.append(ClientActivityEvent(coordinator))
     async_add_entities(entities)
 
 
@@ -80,3 +82,21 @@ class DeviceEvent(_BaseEvent):
 
     def _matches(self, port: int) -> bool:
         return port == 0
+
+
+class ClientActivityEvent(_BaseEvent):
+    """A client joined or left a port (the Clients option must be on)."""
+
+    _attr_event_types = CLIENT_EVENT_TYPES
+
+    def __init__(self, coordinator: HiSourceCoordinator) -> None:
+        """Create the event entity."""
+        super().__init__(coordinator, "client_events")
+
+    @property
+    def available(self) -> bool:
+        """Stay available so the history survives an outage."""
+        return True
+
+    def _matches(self, port: int) -> bool:
+        return port > 0

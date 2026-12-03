@@ -26,6 +26,8 @@ _PORT_MESSAGES: dict[str, str] = {
     "port_speed_changed": "port {port} link speed changed to {new}",
     "port_loop_detected": "port {port} detected a network loop",
     "port_loop_cleared": "port {port} network loop cleared",
+    "client_joined": "{client} connected on port {port}",
+    "client_left": "{client} disconnected from port {port}",
 }
 _DEVICE_MESSAGES: dict[str, str] = {
     "device_unreachable": "stopped answering",
@@ -53,9 +55,10 @@ def describe(data: Mapping[str, Any]) -> dict[str, str]:
     name = _clean(data.get("device_name") or "") or DEVICE_LABEL
     port = _clean(data.get("port", ""))
     new = _clean(data.get("new", ""))
+    client = _clean(data.get("client_mac", ""))
     template = _PORT_MESSAGES.get(kind) if port.isdecimal() else None
     template = template or _DEVICE_MESSAGES.get(kind)
-    message = template.format(port=port, new=new) if template else kind
+    message = template.format(port=port, new=new, client=client) if template else kind
     return {LOGBOOK_ENTRY_NAME: name, LOGBOOK_ENTRY_MESSAGE: message}
 
 

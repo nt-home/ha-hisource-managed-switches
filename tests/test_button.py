@@ -55,16 +55,16 @@ async def _press(
 async def test_enabled_by_default(
     hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
 ) -> None:
-    """Reset counters is enabled by default; Restart stays disabled."""
+    """Both maintenance buttons are enabled by default."""
     mock_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
     await hass.async_block_till_done()
     registry = er.async_get(hass)
     reboot = registry.async_get(REBOOT)
     assert reboot is not None
-    assert reboot.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert reboot.disabled_by is None
     assert reboot.unique_id == f"{MAC}_reboot"
-    assert hass.states.get(REBOOT) is None
+    assert hass.states.get(REBOOT) is not None
     clear = registry.async_get(CLEAR)
     assert clear is not None
     assert clear.disabled_by is None
