@@ -11,16 +11,16 @@ import aiohttp
 import pytest
 from aiohttp.test_utils import TestServer
 
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     InvalidInputError,
     ParseError,
 )
-from custom_components.ha_hisource_smart_switches.infrastructure import adapter as mod
-from custom_components.ha_hisource_smart_switches.infrastructure.adapter import (
+from custom_components.ha_hisource_managed_switches.infrastructure import adapter as mod
+from custom_components.ha_hisource_managed_switches.infrastructure.adapter import (
     HiSourceAdapter,
     port_mask,
 )
-from custom_components.ha_hisource_smart_switches.infrastructure.client import (
+from custom_components.ha_hisource_managed_switches.infrastructure.client import (
     HiSourceClient,
 )
 

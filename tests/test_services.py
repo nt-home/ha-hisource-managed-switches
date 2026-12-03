@@ -11,12 +11,12 @@ from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_hisource_smart_switches.application.credentials import (
+from custom_components.ha_hisource_managed_switches.application.credentials import (
     STORAGE_KEY,
     async_decrypt_settings,
     async_remove_key,
 )
-from custom_components.ha_hisource_smart_switches.const import DOMAIN
+from custom_components.ha_hisource_managed_switches.const import DOMAIN
 from tests.conftest import PASSWORD, SETTINGS
 
 

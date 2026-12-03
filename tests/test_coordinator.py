@@ -16,7 +16,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_hisource_smart_switches.const import (
+from custom_components.ha_hisource_managed_switches.const import (
     BACKOFF_BASE_SECONDS,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
@@ -24,10 +24,10 @@ from custom_components.ha_hisource_smart_switches.const import (
     OPT_PROTECTED_PORTS,
     OPT_SCAN_INTERVAL,
 )
-from custom_components.ha_hisource_smart_switches.coordinator import (
+from custom_components.ha_hisource_managed_switches.coordinator import (
     HiSourceCoordinator,
 )
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     CannotConnectError,
     CertificateError,
     InvalidAuthError,
@@ -38,7 +38,7 @@ from custom_components.ha_hisource_smart_switches.domain.errors import (
 
 from .conftest import make_snapshot
 
-AUDIT = "custom_components.ha_hisource_smart_switches.audit"
+AUDIT = "custom_components.ha_hisource_managed_switches.audit"
 Events = list[tuple[int, str, dict[str, Any]]]
 
 
@@ -180,7 +180,7 @@ async def test_backoff_jitter_bounds(
     fake_port.async_fetch.side_effect = CannotConnectError
     coordinator.consecutive_failures = 5  # next failure is the sixth: 320 -> cap 300
     with patch(
-        "custom_components.ha_hisource_smart_switches.coordinator.random.uniform",
+        "custom_components.ha_hisource_managed_switches.coordinator.random.uniform",
         return_value=30.0,
     ) as uniform:
         await coordinator.async_refresh()
@@ -201,7 +201,7 @@ async def test_single_warning_at_three_failures(
     warnings = [
         r
         for r in caplog.records
-        if r.name.startswith("custom_components.ha_hisource_smart_switches")
+        if r.name.startswith("custom_components.ha_hisource_managed_switches")
         and "consecutive" in r.getMessage()
     ]
     assert len(warnings) == 1

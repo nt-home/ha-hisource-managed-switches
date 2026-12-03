@@ -21,21 +21,21 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     CannotConnectError,
     CertificateError,
     InvalidAuthError,
     MaxSessionsError,
     ParseError,
 )
-from custom_components.ha_hisource_smart_switches.domain.models import (
+from custom_components.ha_hisource_managed_switches.domain.models import (
     ConnectionSettings,
 )
-from custom_components.ha_hisource_smart_switches.infrastructure import client as mod
-from custom_components.ha_hisource_smart_switches.infrastructure.client import (
+from custom_components.ha_hisource_managed_switches.infrastructure import client as mod
+from custom_components.ha_hisource_managed_switches.infrastructure.client import (
     HiSourceClient,
 )
-from custom_components.ha_hisource_smart_switches.infrastructure.parser import (
+from custom_components.ha_hisource_managed_switches.infrastructure.parser import (
     MAX_BODY_BYTES,
 )
 

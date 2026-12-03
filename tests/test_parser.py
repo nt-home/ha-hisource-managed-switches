@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from custom_components.ha_hisource_smart_switches.domain.errors import ParseError
-from custom_components.ha_hisource_smart_switches.infrastructure import parser
+from custom_components.ha_hisource_managed_switches.domain.errors import ParseError
+from custom_components.ha_hisource_managed_switches.infrastructure import parser
 
 from .emulator import STUB_BODY, SwitchEmulator
 

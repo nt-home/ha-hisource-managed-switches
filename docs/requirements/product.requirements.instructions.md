@@ -1,8 +1,8 @@
-# Product Requirements — HiSource Smart Switches for Home Assistant
+# Product Requirements — HiSource Managed Switches for Home Assistant
 
 | Item                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Product             | HiSource Smart Switches (repository `ha-hisource-smart-switches`, integration domain `ha_hisource_smart_switches`)                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Product             | HiSource Managed Switches (repository `ha-hisource-managed-switches`, integration domain `ha_hisource_managed_switches`)                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | Version             | 0.1 draft                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | Date                | 2026-12-01                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | Owner               | Repository code owner `@nt-home` (from `manifest.json`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -15,7 +15,7 @@ Evidence IDs such as E1 refer to Appendix B and Appendix C. Requirement IDs use 
 
 ## Executive Summary
 
-HiSource Smart Switches is a lightweight Home Assistant custom integration, written in Python, that lets a home administrator manage HiSource S21-5G smart switches from Home Assistant. The switch has no API, command line or software development kit; its only interface is a plain-HTTP web interface on TCP port 80 (internal discovery notes). The integration therefore talks to the switch's own web endpoints through an asynchronous client library, as specified in the switch interaction instructions, and presents each switch as one Home Assistant device with port controls, link and traffic sensors, maintenance buttons and automation events.
+HiSource Managed Switches is a lightweight Home Assistant custom integration, written in Python, that lets a home administrator manage HiSource S21-5G managed switches from Home Assistant. The switch has no API, command line or software development kit; its only interface is a plain-HTTP web interface on TCP port 80 (internal discovery notes). The integration therefore talks to the switch's own web endpoints through an asynchronous client library, as specified in the switch interaction instructions, and presents each switch as one Home Assistant device with port controls, link and traffic sensors, maintenance buttons and automation events.
 
 The target market is people who run Home Assistant at home or in a small office and who own or plan to buy low-cost web-managed switches. Home Assistant reports more than 2 million active installations worldwide (E14) and, since release 2026.11, ships a built-in Marketplace for community integrations, which replaces the separate HACS installer (E1). No Home Assistant integration for HiSource switches exists today (a catalog search through the Home Assistant MCP server on 2026-12-01 returned no match).
 
@@ -345,10 +345,11 @@ Delivers the entities, all created from one shared snapshot. Per port: connectiv
 - PRQ-ENT-03: Traffic counters are 64-bit integers with a total-increasing state class.
 - PRQ-ENT-04: Entities are generated from the detected port count and detected features, not from a model name.
 - PRQ-ENT-05: The device page sorts the entities of each card by name, so names start with a group word that sets the group and priority order, as in the ha-linksys-velop integration: Connection, Device (firmware, hardware, serial number), Feature (switch wide settings), Network (addresses), then Port N (link, traffic, settings). The restart and reset-counter buttons have no entity category and share the Controls card with the port switches, which list the ports first, then Reset counters, then Restart, so the critical action is always last; there is no Configuration card. Connection and Availability are sensors with no entity category, so they appear on the Sensors card, not in Diagnostic.
-- PRQ-ENT-06: Every port and device event is also fired on the bus as `ha_hisource_smart_switches_event` with the device id and described by a logbook platform, so the Activity card lists them as short sentences (as ha-linksys-velop does for its mesh events).
+- PRQ-ENT-06: Every port and device event is also fired on the bus as `ha_hisource_managed_switches_event` with the device id and described by a logbook platform, so the Activity card lists them as short sentences (as ha-linksys-velop does for its mesh events).
 - PRQ-ENT-07: The Connection sensor is the network state (`connected` while Home Assistant reads data, otherwise `disconnected`). The Availability sensor is the physical state (`online`, or `offline` only after three consecutive refreshes in which the switch gave no answer); a switch that answers with a refusal (certificate, session limit, rejected login) is disconnected but online. Both stay available so failures remain visible. Following ha-linksys-velop, Availability uses the states `online` and `offline`.
 - PRQ-ENT-08: The Device online since diagnostic is a timestamp sensor (as in ha-linksys-velop, whose frontend shows a relative time) with the attribute `online_for`, the elapsed time in years, months, weeks, days, hours and minutes (a year is 365 days and a month 30 days). The switch reports no uptime, so the time is the moment Home Assistant first saw it online after setup, an outage of the Availability sensor or a restart.
 - PRQ-ENT-09: The Network MAC address and Feature jumbo frame MTU diagnostics are enabled by default; entries that were registered disabled by the integration are enabled on setup, entities the user disabled stay disabled.
+- PRQ-ENT-10: Entities that do the same job as an entity of ha-linksys-velop use the same icon in `icons.json`: Availability (`mdi:power-plug-off`, `mdi:power-plug` while online), Connection (`mdi:router-wireless`), cloud connection (`mdi:web`, as Internet), IP address (`mdi:ip-network`), firmware (`mdi:tag-text-outline`), Device online since (`mdi:clock-start`) and the device event entity (`mdi:bell-ring`).
 
 ###### Business Outcome Hypothesis
 
@@ -381,7 +382,7 @@ Delivers Reboot and Clear counters buttons. Requirements:
 
 - PRQ-MNT-01: The Restart (reboot) button is disabled by default, requires administrator rights and is never retried.
 - PRQ-MNT-02: After a reboot the coordinator marks entities unavailable, waits and logs in again without treating the outage as an authentication failure.
-- PRQ-MNT-03: Clear counters is administrator-only, is not retried, and the integration does not assume counters are zero after the call.
+- PRQ-MNT-03: Clear counters (the Reset counters button) is enabled by default because it only zeroes traffic counters; it is administrator-only, is not retried, and the integration does not assume counters are zero after the call. An entry that an earlier version registered as disabled is enabled on setup, one the user disabled stays disabled.
 - PRQ-MNT-04: No action accepts a raw path or free text for the switch.
 
 > Assumption A16: A restart can be triggered from Home Assistant only while the switch is reachable. A scheduled or condition-based restart (for example repeated link flaps) works; a restart triggered by the switch being unreachable cannot, and would need a smart plug outside this product.
@@ -397,7 +398,7 @@ For `Home Administrators` who `restart a switch to clear a fault`, the `Reboot a
 Delivers events that automations use as triggers. Requirements:
 
 - PRQ-EVT-01: One event entity per port with the declared event types `link_up`, `link_down`, `port_enabled`, `port_disabled`, `port_speed_changed`, `port_loop_detected` and `port_loop_cleared`, fired only when a refresh shows a change from the previous snapshot. The platform allows non-standard event types, and an event outside the declared list is an error (E4).
-- PRQ-EVT-02: One device-level event entity with event types `device_unreachable`, `device_recovered` (Connection), `node_online`, `node_offline` (Availability), `node_rebooted`, `node_reboot_requested`, `node_firmware_updated`, `counters_reset` and `authentication_failed`. Event types that exist in ha-hisource-smart-switches and ha-linksys-velop use the same name (`node_online`, `node_offline`, `node_rebooted`, `node_reboot_requested`, `node_firmware_updated`, `authentication_failed`).
+- PRQ-EVT-02: One device-level event entity with event types `device_unreachable`, `device_recovered` (Connection), `node_online`, `node_offline` (Availability), `node_rebooted`, `node_reboot_requested`, `node_firmware_updated`, `counters_reset` and `authentication_failed`. Event types that exist in ha-hisource-managed-switches and ha-linksys-velop use the same name (`node_online`, `node_offline`, `node_rebooted`, `node_reboot_requested`, `node_firmware_updated`, `authentication_failed`).
 - PRQ-EVT-03: Event data carries the port number, the previous and new state and a timestamp, and carries no secret or address.
 - PRQ-EVT-04: Callbacks are removed when entities are removed, and no event fires on the first refresh after setup.
 - PRQ-EVT-05: Buttons, switches and the options flow are usable as automation actions and conditions through standard platform features.
@@ -532,8 +533,8 @@ flowchart TD
     h(["Settings"]) --> m1["Marketplace"]
     h --> m2["Devices and services"]
     h --> m3["Repairs"]
-    m1 --> m1a["HiSource Smart Switches page"]
-    m2 --> i1["HiSource Smart Switches"]
+    m1 --> m1a["HiSource Managed Switches page"]
+    m2 --> i1["HiSource Managed Switches"]
     i1 --> i2["Add switch"]
     i1 --> i3["Switch entry"]
     i3 --> d1["Configure options"]
@@ -623,7 +624,7 @@ The items below affect multiple Epics or the whole product; Epic-specific limits
 - All user-facing text comes from translation keys; names follow the 2026.11 naming rule (E1).
 - Forms ask only for needed fields (the certificate toggle appears only when SSL is on), consistent with the 2026.11 form guidance (E1).
 - Brand assets are supplied in the repository for the Marketplace (E5).
-- Every dangerous action (reboot, clear counters) is disabled by default and clearly labelled.
+- The disruptive action (Restart) is disabled by default and clearly labelled; Reset counters is enabled by default because it does not interrupt the switch.
 
 ### Regulatory and Compliance Requirements
 

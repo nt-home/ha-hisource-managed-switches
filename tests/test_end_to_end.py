@@ -10,7 +10,7 @@ from homeassistant.const import ATTR_ENTITY_ID
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 
-from custom_components.ha_hisource_smart_switches.const import DOMAIN
+from custom_components.ha_hisource_managed_switches.const import DOMAIN
 
 from .conftest import HOST, MAC, PASSWORD, make_snapshot
 

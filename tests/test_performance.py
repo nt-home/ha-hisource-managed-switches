@@ -12,7 +12,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_hisource_smart_switches.const import DEFAULT_SCAN_INTERVAL
+from custom_components.ha_hisource_managed_switches.const import DEFAULT_SCAN_INTERVAL
 
 from .conftest import make_snapshot
 

@@ -8,14 +8,14 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_hisource_smart_switches.application.credentials import (
+from custom_components.ha_hisource_managed_switches.application.credentials import (
     async_encrypt_settings,
 )
-from custom_components.ha_hisource_smart_switches.const import (
+from custom_components.ha_hisource_managed_switches.const import (
     CONFIG_ENTRY_MINOR_VERSION,
     DOMAIN,
 )
-from custom_components.ha_hisource_smart_switches.domain.models import (
+from custom_components.ha_hisource_managed_switches.domain.models import (
     ConnectionSettings,
     DeviceIdentity,
     PortCounters,
@@ -26,7 +26,7 @@ from custom_components.ha_hisource_smart_switches.domain.models import (
 MAC = "aa:bb:cc:dd:ee:ff"
 PASSWORD = "example-pass"  # noqa: S105
 HOST = "switch.example.invalid"
-PKG = "custom_components.ha_hisource_smart_switches"
+PKG = "custom_components.ha_hisource_managed_switches"
 
 SETTINGS = ConnectionSettings(
     host=HOST,

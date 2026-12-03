@@ -7,7 +7,9 @@ from pathlib import Path
 
 import pytest
 
-PACKAGE = Path(__file__).parents[1] / "custom_components" / "ha_hisource_smart_switches"
+PACKAGE = (
+    Path(__file__).parents[1] / "custom_components" / "ha_hisource_managed_switches"
+)
 PRESENTATION = {
     "config_flow",
     "entity",
@@ -65,8 +67,8 @@ def test_adapter_implements_the_switch_port() -> None:
     """The port lists exactly the operations the adapter implements."""
     from typing import get_protocol_members
 
-    from custom_components.ha_hisource_smart_switches.domain.ports import SwitchPort
-    from custom_components.ha_hisource_smart_switches.infrastructure.adapter import (
+    from custom_components.ha_hisource_managed_switches.domain.ports import SwitchPort
+    from custom_components.ha_hisource_managed_switches.infrastructure.adapter import (
         HiSourceAdapter,
     )
 

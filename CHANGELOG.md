@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-03
+
+### Added
+
+- Added `test_icons_match_ha_linksys_velop` and tests for the enabled Reset counters button and its migration
+- Added requirement PRQ-ENT-10 (shared icons with ha-linksys-velop) to `docs/requirements/product.requirements.instructions.md`
+
+### Changed
+
+- **Breaking:** Renamed the project from HiSource Smart Switches to HiSource Managed Switches: the domain is now `ha_hisource_managed_switches`, the package folder, bus event (`ha_hisource_managed_switches_event`), repository links and documentation use the new name, so existing installations must remove the old integration and add the switch again
+- Enabled the Reset counters button by default; an entity that earlier versions registered as disabled is enabled on setup, one disabled by the user stays disabled; Restart stays disabled by default
+- Aligned the icons with ha-linksys-velop for entities with the same job: Availability (`mdi:power-plug-off`, `mdi:power-plug` while online), Connection (`mdi:router-wireless`), Cloud connection (`mdi:web`), IP address (`mdi:ip-network`), Firmware (`mdi:tag-text-outline`) and Device events (`mdi:bell-ring`)
+- Updated `README.md`, the requirements and the interaction instructions to the new name and defaults, and bumped the version to `0.8.0` in `manifest.json`, `pyproject.toml` and the `README.md` badge
+
 ## [0.7.0] - 2026-12-03
 
 ### Added
@@ -160,7 +174,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.5.0...v0.5.1

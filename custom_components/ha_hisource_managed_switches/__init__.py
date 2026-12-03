@@ -1,4 +1,4 @@
-"""HiSource Smart Switches: Home Assistant integration for HiSource S21 switches."""
+"""HiSource Managed Switches: Home Assistant integration for HiSource S21 switches."""
 
 from __future__ import annotations
 
@@ -97,7 +97,11 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> 
 
 
 # Diagnostics that used to be disabled by default and are now enabled by default.
-_ENABLED_BY_DEFAULT_KEYS = ("mac_address", "jumbo_mtu")
+_ENABLED_BY_DEFAULT: tuple[tuple[str, str], ...] = (
+    ("sensor", "mac_address"),
+    ("sensor", "jumbo_mtu"),
+    ("button", "clear_counters"),
+)
 
 
 def _enable_default_entities(
@@ -105,8 +109,8 @@ def _enable_default_entities(
 ) -> None:
     """Enable entities the integration disabled before they became default-on."""
     registry = er.async_get(hass)
-    for key in _ENABLED_BY_DEFAULT_KEYS:
-        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{mac}_{key}")
+    for platform, key in _ENABLED_BY_DEFAULT:
+        entity_id = registry.async_get_entity_id(platform, DOMAIN, f"{mac}_{key}")
         if entity_id is None:
             continue
         item = registry.async_get(entity_id)

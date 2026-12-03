@@ -1,6 +1,6 @@
 # Switch Interaction Instructions — HiSource S21-5G
 
-How the Home Assistant integration talks to a HiSource smart switch that has **no API, CLI or SDK**, only a web UI.
+How the Home Assistant integration talks to a HiSource managed switch that has **no API, CLI or SDK**, only a web UI.
 
 | Item             | Value                                                                                                                                                                                                                                       |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -73,7 +73,7 @@ jar = aiohttp.CookieJar(unsafe=True)          # required: host is a bare IP
 session = aiohttp.ClientSession(
     cookie_jar=jar,
     timeout=aiohttp.ClientTimeout(total=10),
-    headers={"User-Agent": "ha-hisource-smart-switches"},
+    headers={"User-Agent": "ha-hisource-managed-switches"},
 )
 ```
 
@@ -276,7 +276,7 @@ Behavioural rules:
 | `sensor` (`data_size`, `total_increasing`) | `rx_bytes`, `tx_bytes`     | `mibState`               | disabled |
 | `sensor` (`total_increasing`)              | `rx_packets`, `tx_packets` | `mibState`               | disabled |
 
-- **Device-level:** `button` "Reboot" (disabled by default, with confirmation in the UI layer), `button` "Clear counters", diagnostic sensors for firmware and IP.
+- **Device-level:** `button` "Reboot" (disabled by default, with confirmation in the UI layer), `button` "Reset counters" (enabled by default), diagnostic sensors for firmware and IP.
 - **Counters** are cumulative since device boot or last clear; use `state_class: total_increasing` so HA handles resets.
 - **Switch behaviour:** after a successful write use the page returned by the write as the new state (section 4.2) and request a coordinator refresh only for status/counters, to keep within the request budget.
 - **Diagnostics:** redact host, MAC, serial, username, password, cookie.

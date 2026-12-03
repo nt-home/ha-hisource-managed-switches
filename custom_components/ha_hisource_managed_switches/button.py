@@ -1,4 +1,4 @@
-"""Maintenance buttons (disabled by default, administrator only)."""
+"""Maintenance buttons (administrator only; Restart is disabled by default)."""
 
 from __future__ import annotations
 
@@ -32,7 +32,10 @@ async def async_setup_entry(
 
 
 class _MaintenanceButton(HiSourceEntity, ButtonEntity):
-    """Base for dangerous actions: disabled by default, never retried.
+    """Base for maintenance actions: administrator only, never retried.
+
+    They are disabled by default; Reset counters overrides that because it only
+    zeroes the traffic counters and never interrupts the switch.
 
     They have no entity category, so they share the Controls card of the device
     page with the port switches instead of getting a Configuration card.
@@ -69,6 +72,8 @@ class RebootButton(_MaintenanceButton):
 
 class ClearCountersButton(_MaintenanceButton):
     """Ask the switch to clear its traffic counters."""
+
+    _attr_entity_registry_enabled_default = True
 
     def __init__(self, coordinator: HiSourceCoordinator) -> None:
         """Create the button."""

@@ -52,5 +52,5 @@ jobs:
         run: pip-audit
       - name: Advisory scan of the runtime requirements
         run: |
-          python3 -c "import json;print('\n'.join(json.load(open('custom_components/ha_hisource_smart_switches/manifest.json'))['requirements']))" > runtime-requirements.txt
+          python3 -c "import json;print('\n'.join(json.load(open('custom_components/ha_hisource_managed_switches/manifest.json'))['requirements']))" > runtime-requirements.txt
           if [ -s runtime-requirements.txt ]; then pip-audit -r runtime-requirements.txt; fi

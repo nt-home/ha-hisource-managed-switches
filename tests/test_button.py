@@ -14,7 +14,7 @@ from homeassistant.exceptions import HomeAssistantError, Unauthorized
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     CannotConnectError,
 )
 
@@ -28,13 +28,12 @@ CLEAR = "button.lab_switch_reset_counters"
 async def loaded(
     hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
 ) -> MockConfigEntry:
-    """Set up the entry and enable both buttons."""
+    """Set up the entry and enable the Restart button."""
     mock_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
     await hass.async_block_till_done()
     registry = er.async_get(hass)
-    for entity_id in (REBOOT, CLEAR):
-        registry.async_update_entity(entity_id, disabled_by=None)
+    registry.async_update_entity(REBOOT, disabled_by=None)
     await hass.config_entries.async_reload(mock_entry.entry_id)
     await hass.async_block_till_done()
     assert mock_entry.state is ConfigEntryState.LOADED
@@ -53,21 +52,25 @@ async def _press(
     )
 
 
-async def test_disabled_by_default(
+async def test_enabled_by_default(
     hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
 ) -> None:
-    """Reboot and clear counters are registered disabled."""
+    """Reset counters is enabled by default; Restart stays disabled."""
     mock_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
     await hass.async_block_till_done()
     registry = er.async_get(hass)
-    for entity_id, key in ((REBOOT, "reboot"), (CLEAR, "clear_counters")):
-        entry = registry.async_get(entity_id)
-        assert entry is not None
-        assert entry.disabled_by is er.RegistryEntryDisabler.INTEGRATION
-        assert entry.unique_id == f"{MAC}_{key}"
-        assert entry.entity_category is None
-        assert hass.states.get(entity_id) is None
+    reboot = registry.async_get(REBOOT)
+    assert reboot is not None
+    assert reboot.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+    assert reboot.unique_id == f"{MAC}_reboot"
+    assert hass.states.get(REBOOT) is None
+    clear = registry.async_get(CLEAR)
+    assert clear is not None
+    assert clear.disabled_by is None
+    assert clear.unique_id == f"{MAC}_clear_counters"
+    assert clear.entity_category is None
+    assert hass.states.get(CLEAR) is not None
 
 
 async def test_reboot_pressed_once(

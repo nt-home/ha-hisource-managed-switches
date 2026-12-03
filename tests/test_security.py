@@ -14,14 +14,14 @@ from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
 from homeassistant.helpers.json import json_dumps
 
-from custom_components.ha_hisource_smart_switches.const import (
+from custom_components.ha_hisource_managed_switches.const import (
     DOMAIN,
     SENSITIVE_KEYS,
 )
-from custom_components.ha_hisource_smart_switches.diagnostics import (
+from custom_components.ha_hisource_managed_switches.diagnostics import (
     async_get_config_entry_diagnostics,
 )
-from custom_components.ha_hisource_smart_switches.domain.errors import (
+from custom_components.ha_hisource_managed_switches.domain.errors import (
     CannotConnectError,
     InvalidAuthError,
 )
@@ -105,7 +105,7 @@ async def test_entry_data_holds_only_ciphertext(
     hass: HomeAssistant, mock_entry: Any
 ) -> None:
     """Sensitive entry values are encrypted and decrypt back to the originals."""
-    from custom_components.ha_hisource_smart_switches.application.credentials import (
+    from custom_components.ha_hisource_managed_switches.application.credentials import (
         async_decrypt_settings,
     )
 
@@ -137,7 +137,7 @@ async def test_audit_records_carry_no_secret(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Audit lines name the event and entry only."""
-    audit_logger = "custom_components.ha_hisource_smart_switches.audit"
+    audit_logger = "custom_components.ha_hisource_managed_switches.audit"
     caplog.set_level(logging.INFO, logger=audit_logger)
     mock_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_entry.entry_id)

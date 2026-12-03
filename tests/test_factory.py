@@ -5,10 +5,10 @@ from __future__ import annotations
 import aiohttp
 from homeassistant.core import HomeAssistant
 
-from custom_components.ha_hisource_smart_switches.application.factory import (
+from custom_components.ha_hisource_managed_switches.application.factory import (
     create_adapter,
 )
-from custom_components.ha_hisource_smart_switches.infrastructure.adapter import (
+from custom_components.ha_hisource_managed_switches.infrastructure.adapter import (
     HiSourceAdapter,
 )
 

@@ -8,7 +8,7 @@ import pytest
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
-from custom_components.ha_hisource_smart_switches.diagnostics import (
+from custom_components.ha_hisource_managed_switches.diagnostics import (
     async_get_config_entry_diagnostics,
 )
 from tests.conftest import HOST, IDENTITY, MAC, PASSWORD
