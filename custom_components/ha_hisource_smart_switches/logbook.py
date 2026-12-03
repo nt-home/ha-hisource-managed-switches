@@ -1,0 +1,63 @@
+"""Describe switch events for the Activity (logbook) card of the device."""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.components.logbook import LOGBOOK_ENTRY_MESSAGE, LOGBOOK_ENTRY_NAME
+from homeassistant.core import callback
+
+from .const import DOMAIN, EVENT_BUS_NAME
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    from homeassistant.core import Event, HomeAssistant
+
+DEVICE_LABEL = "HiSource switch"
+MAX_TEXT = 64
+
+# Fixed sentences; the device name comes first, so each reads "<name> <message>".
+_PORT_MESSAGES: dict[str, str] = {
+    "link_up": "port {port} link is up",
+    "link_down": "port {port} link is down",
+    "port_enabled": "port {port} was enabled",
+    "port_disabled": "port {port} was disabled",
+}
+_DEVICE_MESSAGES: dict[str, str] = {
+    "device_unreachable": "stopped answering",
+    "device_recovered": "answers again",
+    "device_rebooted": "restarted",
+    "authentication_failed": "sign-in failed",
+}
+
+
+def _clean(value: object) -> str:
+    """Return untrusted text as short printable text."""
+    text = "".join(ch for ch in str(value) if ch.isprintable()).strip()
+    return text[:MAX_TEXT]
+
+
+def describe(data: Mapping[str, Any]) -> dict[str, str]:
+    """Return the logbook name and message for one integration event."""
+    kind = _clean(data.get("type", ""))
+    name = _clean(data.get("device_name") or "") or DEVICE_LABEL
+    port = _clean(data.get("port", ""))
+    template = _PORT_MESSAGES.get(kind) if port.isdecimal() else None
+    template = template or _DEVICE_MESSAGES.get(kind)
+    message = template.format(port=port) if template else kind
+    return {LOGBOOK_ENTRY_NAME: name, LOGBOOK_ENTRY_MESSAGE: message}
+
+
+@callback
+def async_describe_events(
+    hass: HomeAssistant,
+    async_describe_event: Callable[[str, str, Callable[[Event], dict[str, str]]], None],
+) -> None:
+    """Teach the logbook how to show the bus events of this integration."""
+
+    @callback
+    def _describe(event: Event) -> dict[str, str]:
+        return describe(event.data)
+
+    async_describe_event(DOMAIN, EVENT_BUS_NAME, _describe)

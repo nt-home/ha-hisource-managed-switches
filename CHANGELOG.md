@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-03
+
+### Added
+
+- Added `logbook.py` and the `ha_hisource_smart_switches_event` bus event (`EVENT_BUS_NAME` in `const.py`), fired by `coordinator.py` for every port and device event with the `device_id` and `device_name`, so the Activity card of the device lists link changes, outages, reboots and failed sign-ins as short sentences
+- Added `tests/test_logbook.py` (Activity card read through the logbook websocket API) and `tests/test_ordering.py` (card grouping and priority order)
+- Added requirements PRQ-ENT-05 and PRQ-ENT-06 to `docs/requirements/product.requirements.instructions.md`
+
+### Changed
+
+- **Breaking:** Renamed entities so the device page, which sorts each card by name, groups them by type in priority order: Connection, Device (firmware, hardware, serial number), Feature (switch wide settings), Network (addresses, DHCP client), then Port N (link, link speed, traffic); the port link, traffic, firmware, address and System Config entities have new names and new entity IDs on a fresh setup, existing entity IDs are kept
+- Merged the Configuration card into the Controls card: the Reboot and Reset counters buttons (formerly Clear counters) have no entity category, so they follow the port switches in Controls
+- Updated `README.md` for the entity naming rule, the Controls card and the Activity card
+- Bumped version to `0.6.0` in `manifest.json`, `pyproject.toml` and the `README.md` badge
+
 ## [0.5.1] - 2026-12-02
 
 ### Changed

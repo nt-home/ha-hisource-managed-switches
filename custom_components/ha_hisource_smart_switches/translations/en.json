@@ -168,27 +168,27 @@
         "name": "Port {port} unknown unicast storm suppression"
       },
       "port_isolate": {
-        "name": "Port isolate"
+        "name": "Feature port isolation"
       },
       "loop_prevention": {
-        "name": "Loop prevention"
+        "name": "Feature loop prevention"
       },
       "jumbo_frame": {
-        "name": "Jumbo frame"
+        "name": "Feature jumbo frame"
       },
       "port_mirror": {
-        "name": "Port mirroring"
+        "name": "Feature port mirroring"
       },
       "cloud_connection": {
-        "name": "Cloud connection"
+        "name": "Feature cloud connection"
       },
       "dhcp_client": {
-        "name": "DHCP client"
+        "name": "Network IP DHCP client"
       }
     },
     "sensor": {
       "port_speed": {
-        "name": "Port {port} speed",
+        "name": "Port {port} link speed",
         "state": {
           "automatic": "Automatic",
           "10m": "10 Mbit/s",
@@ -198,42 +198,42 @@
         }
       },
       "port_duplex": {
-        "name": "Port {port} duplex",
+        "name": "Port {port} link duplex",
         "state": {
           "half": "Half",
           "full": "Full"
         }
       },
       "port_flow_control": {
-        "name": "Port {port} flow control",
+        "name": "Port {port} link flow control",
         "state": {
           "on": "On",
           "off": "Off"
         }
       },
       "port_tx_bytes": {
-        "name": "Port {port} sent"
+        "name": "Port {port} traffic sent"
       },
       "port_rx_bytes": {
-        "name": "Port {port} received"
+        "name": "Port {port} traffic received"
       },
       "port_tx_packets": {
-        "name": "Port {port} packets sent"
+        "name": "Port {port} traffic packets sent"
       },
       "port_rx_packets": {
-        "name": "Port {port} packets received"
+        "name": "Port {port} traffic packets received"
       },
       "firmware": {
-        "name": "Firmware"
+        "name": "Device firmware"
       },
       "ip_address": {
-        "name": "IP address"
+        "name": "Network IP address"
       },
       "hardware": {
-        "name": "Hardware"
+        "name": "Device hardware"
       },
       "serial": {
-        "name": "Serial number"
+        "name": "Device serial number"
       },
       "connection_state": {
         "name": "Connection",
@@ -293,19 +293,19 @@
         "name": "Port {port} egress speed limit"
       },
       "mac_address": {
-        "name": "MAC address"
+        "name": "Network MAC address"
       },
       "netmask": {
-        "name": "Subnet mask"
+        "name": "Network IP subnet mask"
       },
       "gateway": {
-        "name": "Gateway"
+        "name": "Network IP gateway"
       },
       "dns_server": {
-        "name": "DNS server"
+        "name": "Network IP DNS server"
       },
       "vlan_mode": {
-        "name": "VLAN mode",
+        "name": "Feature VLAN mode",
         "state": {
           "port_isolate": "Port isolate",
           "port_based": "Port-based VLAN",
@@ -313,13 +313,13 @@
         }
       },
       "loop_recovery_time": {
-        "name": "Loop recovery time"
+        "name": "Feature loop recovery time"
       },
       "jumbo_mtu": {
-        "name": "Jumbo frame MTU"
+        "name": "Feature jumbo frame MTU"
       },
       "mirror_sessions": {
-        "name": "Active mirror sessions"
+        "name": "Feature port mirroring sessions"
       }
     },
     "button": {
@@ -327,7 +327,7 @@
         "name": "Reboot"
       },
       "clear_counters": {
-        "name": "Clear counters"
+        "name": "Reset counters"
       }
     },
     "event": {

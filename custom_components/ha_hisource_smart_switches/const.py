@@ -52,6 +52,9 @@ CONFIG_ENTRY_MINOR_VERSION = 1
 
 ISSUE_CERT_VERIFICATION_DISABLED = "certificate_verification_disabled"
 
+# Bus event that the logbook turns into Activity card entries.
+EVENT_BUS_NAME = f"{DOMAIN}_event"
+
 # Event entity types.
 PORT_EVENT_TYPES = ["link_up", "link_down", "port_enabled", "port_disabled"]
 DEVICE_EVENT_TYPES = [
