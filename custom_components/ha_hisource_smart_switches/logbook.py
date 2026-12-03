@@ -23,11 +23,20 @@ _PORT_MESSAGES: dict[str, str] = {
     "link_down": "port {port} link is down",
     "port_enabled": "port {port} was enabled",
     "port_disabled": "port {port} was disabled",
+    "port_speed_changed": "port {port} link speed changed to {new}",
+    "port_loop_detected": "port {port} detected a network loop",
+    "port_loop_cleared": "port {port} network loop cleared",
 }
 _DEVICE_MESSAGES: dict[str, str] = {
     "device_unreachable": "stopped answering",
     "device_recovered": "answers again",
-    "device_rebooted": "restarted",
+    # Same wording as ha-linksys-velop for the shared event names.
+    "node_online": "came back online",
+    "node_offline": "went offline",
+    "node_rebooted": "restarted",
+    "node_reboot_requested": "restart requested",
+    "node_firmware_updated": "updated to firmware {new}",
+    "counters_reset": "counters were reset",
     "authentication_failed": "sign-in failed",
 }
 
@@ -43,9 +52,10 @@ def describe(data: Mapping[str, Any]) -> dict[str, str]:
     kind = _clean(data.get("type", ""))
     name = _clean(data.get("device_name") or "") or DEVICE_LABEL
     port = _clean(data.get("port", ""))
+    new = _clean(data.get("new", ""))
     template = _PORT_MESSAGES.get(kind) if port.isdecimal() else None
     template = template or _DEVICE_MESSAGES.get(kind)
-    message = template.format(port=port) if template else kind
+    message = template.format(port=port, new=new) if template else kind
     return {LOGBOOK_ENTRY_NAME: name, LOGBOOK_ENTRY_MESSAGE: message}
 
 

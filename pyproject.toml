@@ -1,6 +1,6 @@
 [project]
 name = "ha-hisource-smart-switches"
-version = "0.6.0"
+version = "0.7.0"
 description = "Home Assistant integration for HiSource smart switches"
 requires-python = ">=3.14"
 license = { text = "MIT" }

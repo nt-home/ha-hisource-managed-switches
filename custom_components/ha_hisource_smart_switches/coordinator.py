@@ -8,7 +8,7 @@ import random
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import ConfigEntryAuthFailed
@@ -29,6 +29,7 @@ from .const import (
     OPT_SCAN_INTERVAL,
 )
 from .domain.errors import (
+    CannotConnectError,
     CertificateError,
     DeviceError,
     InvalidAuthError,
@@ -42,7 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from homeassistant.config_entries import ConfigEntry
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import Context, HomeAssistant
 
     from .domain.ports import SwitchPort
 
@@ -87,6 +88,11 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         self._op_lock = asyncio.Lock()
         self._batch: _Batch | None = None
         self._rebooting = False
+        # Physical state of the switch: it counts as offline only after repeated
+        # connection failures; any answer (even a refusal) proves it is online.
+        self._unreachable = False
+        self._offline_announced = False
+        self.online_since: datetime | None = None
 
     @property
     def protected_ports(self) -> frozenset[int]:
@@ -96,12 +102,13 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
 
     @property
     def connection_state(self) -> str:
-        """Return ``online``, ``degraded`` or ``offline`` for the status sensor."""
-        if self.last_update_success:
-            return "online"
-        if self.consecutive_failures >= DEGRADED_AFTER_FAILURES:
-            return "offline"
-        return "degraded"
+        """Return the network state: ``connected`` while Home Assistant gets data."""
+        return "connected" if self.last_update_success else "disconnected"
+
+    @property
+    def availability_state(self) -> str:
+        """Return the physical state: ``online`` unless the switch stays silent."""
+        return "offline" if self._unreachable else "online"
 
     def async_add_event_listener(self, listener: EventListener) -> Callable[[], None]:
         """Register an event callback and return its remover."""
@@ -113,7 +120,14 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
 
         return _remove
 
-    def _emit(self, port: int, event_type: str, previous: str, new: str) -> None:
+    def _emit(
+        self,
+        port: int,
+        event_type: str,
+        previous: str,
+        new: str,
+        context: Context | None = None,
+    ) -> None:
         data = {
             "port": port,
             "previous": previous,
@@ -122,9 +136,11 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         }
         for listener in list(self._listeners_events):
             listener(port, event_type, data)
-        self._fire_bus_event(event_type, data)
+        self._fire_bus_event(event_type, data, context)
 
-    def _fire_bus_event(self, event_type: str, data: dict[str, Any]) -> None:
+    def _fire_bus_event(
+        self, event_type: str, data: dict[str, Any], context: Context | None = None
+    ) -> None:
         """Fire the bus event the logbook shows on the device's Activity card."""
         payload: dict[str, Any] = {"type": event_type, **data}
         mac = self.config_entry.unique_id
@@ -133,10 +149,10 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         if device is not None:
             payload["device_id"] = device.id
             payload["device_name"] = device.name_by_user or device.name
-        self.hass.bus.async_fire(EVENT_BUS_NAME, payload)
+        self.hass.bus.async_fire(EVENT_BUS_NAME, payload, context=context)
 
-    def _emit_device(self, event_type: str) -> None:
-        self._emit(0, event_type, "", event_type)
+    def _emit_device(self, event_type: str, context: Context | None = None) -> None:
+        self._emit(0, event_type, "", event_type, context)
 
     def _publish_events(self, new: Snapshot) -> None:
         if self.data is None:
@@ -151,6 +167,7 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
                 snapshot = await self.client.async_fetch()
             except InvalidAuthError as exc:
                 audit("authentication", "failure", self.config_entry.entry_id)
+                self._mark_answered()
                 self._emit_device("authentication_failed")
                 raise ConfigEntryAuthFailed(
                     translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -165,12 +182,30 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         self._publish_events(snapshot)
         return snapshot
 
+    def _mark_answered(self) -> None:
+        """Record that the switch answered, even if only with a refusal."""
+        was_unreachable = self._unreachable
+        self._unreachable = False
+        if was_unreachable and self._offline_announced and not self._rebooting:
+            self._emit_device("node_online")
+        if was_unreachable:
+            self.online_since = dt_util.utcnow()
+        self._offline_announced = False
+
     def _after_success(self) -> None:
         recovered = self.consecutive_failures > 0 or self._rebooting
         if recovered:
             self._emit_device(
-                "device_rebooted" if self._rebooting else "device_recovered"
+                "node_rebooted" if self._rebooting else "device_recovered"
             )
+        if self._rebooting:
+            self._unreachable = False
+            self._offline_announced = False
+            self.online_since = dt_util.utcnow()
+        else:
+            self._mark_answered()
+        if self.online_since is None:
+            self.online_since = dt_util.utcnow()
         self._rebooting = False
         self.consecutive_failures = 0
         self.last_error_class = None
@@ -186,8 +221,20 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             )
             if not self._rebooting:
                 self._emit_device("device_unreachable")
+        if not isinstance(exc, CannotConnectError):
+            # The switch answered (certificate, session limit): it is online.
+            self._mark_answered()
+        elif (
+            self.consecutive_failures >= DEGRADED_AFTER_FAILURES
+            and not self._unreachable
+        ):
+            self._unreachable = True
+            if not self._rebooting:
+                self._offline_announced = True
+                self._emit_device("node_offline")
+        if self.consecutive_failures == DEGRADED_AFTER_FAILURES:
             # The base class skips listener updates on repeated failures, so
-            # publish the degraded to offline change of the status sensor.
+            # publish the connection and availability sensor changes.
             self.async_update_listeners()
         backoff = min(
             BACKOFF_BASE_SECONDS * 2 ** (self.consecutive_failures - 1),
@@ -249,6 +296,7 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         audit("clear_counters", "requested", self.config_entry.entry_id)
         async with self._op_lock:
             await self.client.async_clear_counters([p.number for p in self.data.ports])
+        self._emit_device("counters_reset")
         await self.async_request_refresh()
 
     async def async_reboot(self) -> None:
@@ -256,6 +304,7 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         audit("reboot", "requested", self.config_entry.entry_id)
         async with self._op_lock:
             await self.client.async_reboot()
+        self._emit_device("node_reboot_requested")
         self._rebooting = True
         self.last_update_success = False
         self.async_update_listeners()

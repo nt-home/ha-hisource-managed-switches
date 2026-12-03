@@ -238,9 +238,8 @@
       "connection_state": {
         "name": "Connection",
         "state": {
-          "online": "Online",
-          "degraded": "Degraded",
-          "offline": "Offline"
+          "connected": "Connected",
+          "disconnected": "Disconnected"
         }
       },
       "port_speed_setting": {
@@ -320,11 +319,21 @@
       },
       "mirror_sessions": {
         "name": "Feature port mirroring sessions"
+      },
+      "availability": {
+        "name": "Availability",
+        "state": {
+          "online": "Online",
+          "offline": "Offline"
+        }
+      },
+      "online_since": {
+        "name": "Device online since"
       }
     },
     "button": {
       "reboot": {
-        "name": "Reboot"
+        "name": "Restart"
       },
       "clear_counters": {
         "name": "Reset counters"
@@ -339,7 +348,10 @@
               "link_up": "Link up",
               "link_down": "Link down",
               "port_enabled": "Port enabled",
-              "port_disabled": "Port disabled"
+              "port_disabled": "Port disabled",
+              "port_speed_changed": "Link speed changed",
+              "port_loop_detected": "Loop detected",
+              "port_loop_cleared": "Loop cleared"
             }
           }
         }
@@ -351,7 +363,12 @@
             "state": {
               "device_unreachable": "Device unreachable",
               "device_recovered": "Device recovered",
-              "device_rebooted": "Device rebooted",
+              "node_online": "Switch online",
+              "node_offline": "Switch offline",
+              "node_rebooted": "Switch restarted",
+              "node_reboot_requested": "Switch restart requested",
+              "node_firmware_updated": "Firmware updated",
+              "counters_reset": "Counters reset",
               "authentication_failed": "Authentication failed"
             }
           }

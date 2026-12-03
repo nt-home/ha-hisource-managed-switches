@@ -56,10 +56,28 @@ ISSUE_CERT_VERIFICATION_DISABLED = "certificate_verification_disabled"
 EVENT_BUS_NAME = f"{DOMAIN}_event"
 
 # Event entity types.
-PORT_EVENT_TYPES = ["link_up", "link_down", "port_enabled", "port_disabled"]
+PORT_EVENT_TYPES = [
+    "link_up",
+    "link_down",
+    "port_enabled",
+    "port_disabled",
+    "port_speed_changed",
+    "port_loop_detected",
+    "port_loop_cleared",
+]
+# Names shared with ha-linksys-velop (node_*, authentication_failed) keep the same
+# spelling there so automations read alike across both integrations.
 DEVICE_EVENT_TYPES = [
     "device_unreachable",
     "device_recovered",
-    "device_rebooted",
+    "node_online",
+    "node_offline",
+    "node_rebooted",
+    "node_reboot_requested",
+    "node_firmware_updated",
+    "counters_reset",
     "authentication_failed",
 ]
+
+CONNECTION_STATES = ["connected", "disconnected"]
+AVAILABILITY_STATES = ["online", "offline"]

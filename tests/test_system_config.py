@@ -547,11 +547,17 @@ async def test_enabled_by_default_policy(
     registry = er.async_get(hass)
     entries = er.async_entries_for_config_entry(registry, mock_entry.entry_id)
     by_key = {e.translation_key: e for e in entries}
-    for key in ("port_isolate", "loop_prevention", "jumbo_frame", "port_eee"):
+    for key in (
+        "port_isolate",
+        "loop_prevention",
+        "jumbo_frame",
+        "port_eee",
+        "mac_address",
+        "jumbo_mtu",
+    ):
         assert by_key[key].disabled_by is None, key
         assert by_key[key].entity_category is not None
     for key in (
-        "mac_address",
         "netmask",
         "gateway",
         "dns_server",

@@ -109,6 +109,12 @@
       },
       "mirror_sessions": {
         "default": "mdi:content-copy"
+      },
+      "availability": {
+        "default": "mdi:power-plug"
+      },
+      "online_since": {
+        "default": "mdi:clock-start"
       }
     },
     "button": {

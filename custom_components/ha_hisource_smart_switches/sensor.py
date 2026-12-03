@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.sensor import (
@@ -15,8 +16,11 @@ from homeassistant.components.sensor import (
     SensorStateClass,
 )
 from homeassistant.const import EntityCategory, UnitOfDataRate, UnitOfInformation
+from homeassistant.util import dt as dt_util
 
-from .domain.models import PortData, Snapshot
+from .const import AVAILABILITY_STATES, CONNECTION_STATES
+from .domain.models import SPEEDS, PortData, Snapshot
+from .domain.uptime import format_online_for
 from .entity import HiSourceEntity
 
 if TYPE_CHECKING:
@@ -28,7 +32,6 @@ if TYPE_CHECKING:
 
 PARALLEL_UPDATES = 0
 
-SPEEDS = {0: "automatic", 1: "10m", 2: "100m", 3: "1000m", 4: "2500m"}
 DUPLEXES = {0: "half", 1: "full"}
 DUPLEX_SETTINGS = {0: "half", 1: "full", 2: "automatic"}
 TRUNKS = {0: "none", 1: "trunk_1", 2: "trunk_2", 3: "trunk_3", 4: "trunk_4"}
@@ -219,7 +222,6 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
         key="mac_address",
         translation_key="mac_address",
         entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
         value_fn=lambda s: s.identity.mac,
     ),
     DeviceSensorDescription(
@@ -264,7 +266,6 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
         device_class=SensorDeviceClass.DATA_SIZE,
         native_unit_of_measurement=UnitOfInformation.KILOBYTES,
         entity_category=EntityCategory.DIAGNOSTIC,
-        entity_registry_enabled_default=False,
         value_fn=lambda s: s.system.jumbo_mtu_kb,
     ),
     DeviceSensorDescription(
@@ -290,7 +291,13 @@ async def async_setup_entry(
         for description in PORT_SENSORS
     ]
     entities.extend(DeviceSensor(coordinator, d) for d in DEVICE_SENSORS)
-    entities.append(ConnectionStateSensor(coordinator))
+    entities.extend(
+        (
+            ConnectionStateSensor(coordinator),
+            AvailabilitySensor(coordinator),
+            OnlineSinceSensor(coordinator),
+        )
+    )
     async_add_entities(entities)
 
 
@@ -344,11 +351,10 @@ class DeviceSensor(HiSourceEntity, SensorEntity):
 
 
 class ConnectionStateSensor(HiSourceEntity, SensorEntity):
-    """Availability state of the switch; stays available to show failures."""
+    """Network state: can Home Assistant reach the switch and read its data."""
 
     _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = ["online", "degraded", "offline"]
-    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_options = CONNECTION_STATES
 
     def __init__(self, coordinator: HiSourceCoordinator) -> None:
         """Create the sensor."""
@@ -361,5 +367,50 @@ class ConnectionStateSensor(HiSourceEntity, SensorEntity):
 
     @property
     def native_value(self) -> str:
-        """Return the connection state."""
+        """Return ``connected`` or ``disconnected``."""
         return self.coordinator.connection_state
+
+
+class AvailabilitySensor(HiSourceEntity, SensorEntity):
+    """Physical state of the switch, whatever the state of the network."""
+
+    _attr_device_class = SensorDeviceClass.ENUM
+    _attr_options = AVAILABILITY_STATES
+
+    def __init__(self, coordinator: HiSourceCoordinator) -> None:
+        """Create the sensor."""
+        super().__init__(coordinator, "availability")
+
+    @property
+    def available(self) -> bool:
+        """Always available so that an offline switch remains visible."""
+        return True
+
+    @property
+    def native_value(self) -> str:
+        """Return ``online`` or ``offline``."""
+        return self.coordinator.availability_state
+
+
+class OnlineSinceSensor(HiSourceEntity, SensorEntity):
+    """When the switch last came online, with the elapsed time spelled out."""
+
+    _attr_device_class = SensorDeviceClass.TIMESTAMP
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator: HiSourceCoordinator) -> None:
+        """Create the sensor."""
+        super().__init__(coordinator, "online_since")
+
+    @property
+    def native_value(self) -> datetime | None:
+        """Return the moment the switch was last seen coming online."""
+        return self.coordinator.online_since
+
+    @property
+    def extra_state_attributes(self) -> dict[str, str] | None:
+        """Return the elapsed time in years, months, weeks, days, hours, minutes."""
+        since = self.coordinator.online_since
+        if since is None:
+            return None
+        return {"online_for": format_online_for(dt_util.utcnow() - since)}

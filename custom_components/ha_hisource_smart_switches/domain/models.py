@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+# Link speed codes of the switch; shared by the speed sensors and the speed event.
+SPEEDS = {0: "automatic", 1: "10m", 2: "100m", 3: "1000m", 4: "2500m"}
+
 
 @dataclass(frozen=True, slots=True)
 class DeviceIdentity:

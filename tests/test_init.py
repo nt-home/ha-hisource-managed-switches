@@ -204,3 +204,34 @@ async def test_key_store_removed_with_last_entry(
     assert STORAGE_KEY in hass_storage
     await hass.config_entries.async_remove(other.entry_id)
     assert STORAGE_KEY not in hass_storage
+
+
+async def test_integration_disabled_diagnostics_are_enabled_on_setup(
+    hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
+) -> None:
+    """MAC address and jumbo MTU entities disabled by 0.6 are switched on."""
+    from homeassistant.helpers import entity_registry as er
+
+    mock_entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    user_disabled = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{MAC}_jumbo_mtu",
+        config_entry=mock_entry,
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    old = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        f"{MAC}_mac_address",
+        config_entry=mock_entry,
+        disabled_by=er.RegistryEntryDisabler.INTEGRATION,
+    )
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    assert registry.async_get(old.entity_id).disabled_by is None  # type: ignore[union-attr]
+    assert (
+        registry.async_get(user_disabled.entity_id).disabled_by  # type: ignore[union-attr]
+        is er.RegistryEntryDisabler.USER
+    )

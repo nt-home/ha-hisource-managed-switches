@@ -27,7 +27,8 @@ async def async_setup_entry(
 ) -> None:
     """Add the reboot and clear-counters buttons."""
     coordinator = entry.runtime_data
-    async_add_entities([RebootButton(coordinator), ClearCountersButton(coordinator)])
+    # Reset counters is listed before Restart: critical actions stay at the bottom.
+    async_add_entities([ClearCountersButton(coordinator), RebootButton(coordinator)])
 
 
 class _MaintenanceButton(HiSourceEntity, ButtonEntity):

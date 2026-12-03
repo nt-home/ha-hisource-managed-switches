@@ -20,7 +20,7 @@ from custom_components.ha_hisource_smart_switches.domain.errors import (
 
 from .conftest import MAC
 
-REBOOT = "button.lab_switch_reboot"
+REBOOT = "button.lab_switch_restart"
 CLEAR = "button.lab_switch_reset_counters"
 
 

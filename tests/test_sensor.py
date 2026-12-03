@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -10,10 +11,12 @@ from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import STATE_UNKNOWN, EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_hisource_smart_switches.domain.errors import (
     CannotConnectError,
+    MaxSessionsError,
 )
 
 from .conftest import MAC, make_snapshot
@@ -218,25 +221,91 @@ async def test_empty_identity_values_unknown(
         assert _get(hass, f"sensor.lab_switch_{key}").state == STATE_UNKNOWN
 
 
-async def test_connection_state_stays_available(
+async def test_connection_and_availability_are_separate(
     hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
 ) -> None:
-    """The connection sensor reports degraded and offline, never unavailable."""
-    fake_port.async_fetch.side_effect = CannotConnectError
+    """Connection tracks the network; Availability only goes offline when silent."""
     coordinator = loaded.runtime_data
+    connection, availability = (
+        "sensor.lab_switch_connection",
+        "sensor.lab_switch_availability",
+    )
+    assert _get(hass, connection).state == "connected"
+    assert _get(hass, availability).state == "online"
+    fake_port.async_fetch.side_effect = CannotConnectError
     await coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert _get(hass, "sensor.lab_switch_connection").state == "degraded"
+    assert _get(hass, connection).state == "disconnected"
+    assert _get(hass, availability).state == "online"
     assert _get(hass, f"{P}1_link_speed").state == "unavailable"
     for _ in range(3):
         await coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert _get(hass, "sensor.lab_switch_connection").state == "offline"
+    assert _get(hass, connection).state == "disconnected"
+    assert _get(hass, availability).state == "offline"
     fake_port.async_fetch.side_effect = None
     await coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert _get(hass, "sensor.lab_switch_connection").state == "online"
+    assert _get(hass, connection).state == "connected"
+    assert _get(hass, availability).state == "online"
     assert _get(hass, f"{P}1_link_speed").state == "1000m"
+
+
+async def test_refusal_keeps_switch_online(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """A switch that answers with a refusal is disconnected but still online."""
+    coordinator = loaded.runtime_data
+    fake_port.async_fetch.side_effect = MaxSessionsError
+    for _ in range(4):
+        await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert _get(hass, "sensor.lab_switch_connection").state == "disconnected"
+    assert _get(hass, "sensor.lab_switch_availability").state == "online"
+
+
+async def test_online_since_timestamp_and_elapsed_text(
+    hass: HomeAssistant, loaded: MockConfigEntry
+) -> None:
+    """Online since is a timestamp with the elapsed time spelled out."""
+    coordinator = loaded.runtime_data
+    since = dt_util.utcnow() - timedelta(days=9, hours=3, minutes=5, seconds=30)
+    coordinator.online_since = since.replace(microsecond=0)
+    coordinator.async_update_listeners()
+    await hass.async_block_till_done()
+    state = _get(hass, "sensor.lab_switch_device_online_since")
+    assert state.attributes["device_class"] == "timestamp"
+    assert dt_util.parse_datetime(state.state) == coordinator.online_since
+    assert state.attributes["online_for"] == "1 week, 2 days, 3 hours, 5 minutes"
+
+
+async def test_online_since_resets_after_outage(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """A recovery from an offline outage restarts the online time."""
+    coordinator = loaded.runtime_data
+    old = dt_util.utcnow() - timedelta(days=3)
+    coordinator.online_since = old
+    fake_port.async_fetch.side_effect = CannotConnectError
+    await coordinator.async_refresh()  # one blip: still online, time kept
+    assert coordinator.online_since == old
+    for _ in range(3):
+        await coordinator.async_refresh()
+    fake_port.async_fetch.side_effect = None
+    await coordinator.async_refresh()
+    assert coordinator.online_since is not None
+    assert coordinator.online_since > old + timedelta(days=2)
+
+
+async def test_mac_and_jumbo_mtu_enabled_by_default(
+    hass: HomeAssistant, loaded: MockConfigEntry
+) -> None:
+    """The MAC address and jumbo frame MTU are on without enabling them."""
+    for entity_id in (
+        "sensor.lab_switch_network_mac_address",
+        "sensor.lab_switch_feature_jumbo_frame_mtu",
+    ):
+        assert hass.states.get(entity_id) is not None, entity_id
 
 
 async def test_port_sensor_unavailable_when_port_missing(

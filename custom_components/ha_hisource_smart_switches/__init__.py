@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
 
 from .application.credentials import (
     async_decrypt_settings,
@@ -90,8 +91,30 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> 
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
     sync_certificate_issue(hass, entry)
+    _enable_default_entities(hass, entry, identity.mac)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _apply_initial_area(hass, entry, identity.mac)
+
+
+# Diagnostics that used to be disabled by default and are now enabled by default.
+_ENABLED_BY_DEFAULT_KEYS = ("mac_address", "jumbo_mtu")
+
+
+def _enable_default_entities(
+    hass: HomeAssistant, entry: HiSourceConfigEntry, mac: str
+) -> None:
+    """Enable entities the integration disabled before they became default-on."""
+    registry = er.async_get(hass)
+    for key in _ENABLED_BY_DEFAULT_KEYS:
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"{mac}_{key}")
+        if entity_id is None:
+            continue
+        item = registry.async_get(entity_id)
+        if (
+            item is not None
+            and item.disabled_by is er.RegistryEntryDisabler.INTEGRATION
+        ):
+            registry.async_update_entity(entity_id, disabled_by=None)
 
 
 def _apply_initial_area(
