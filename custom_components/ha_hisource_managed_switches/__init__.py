@@ -9,11 +9,11 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 
+from .application.audit import audit
 from .application.credentials import (
     async_decrypt_settings,
+    async_maintain_keys,
     async_remove_key,
-    async_rotate_key,
-    async_rotation_due,
 )
 from .application.factory import create_adapter
 from .application.issues import sync_certificate_issue
@@ -54,8 +54,12 @@ async def async_migrate_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -
 
 async def async_setup_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> None:
     """Decrypt the settings once, connect, verify identity and set up entities."""
-    if await async_rotation_due(hass):
-        await async_rotate_key(hass)
+    try:
+        await async_maintain_keys(hass)
+    except SecretUnavailableError:
+        # One unreadable secret must not block the other switches; the entry that
+        # owns it fails on the decryption below with a re-authentication request.
+        audit("key_rotation", "failure", entry.entry_id)
     try:
         settings = await async_decrypt_settings(hass, entry.data)
     except SecretUnavailableError as exc:

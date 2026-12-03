@@ -87,6 +87,7 @@ class SwitchEmulator:
     cookie_suffix: str = ""
     chunked_paths: set[str] = field(default_factory=set)
     redirect_paths: set[str] = field(default_factory=set)
+    redirect_target: str = "/index.html"
     overrides: dict[str, str | bytes] = field(default_factory=dict)
     # Observations.
     requests: list[RecordedRequest] = field(default_factory=list)
@@ -240,7 +241,7 @@ class SwitchEmulator:
                 recorded.stubbed = True
                 return web.Response(text=STUB_BODY)
             if path in self.redirect_paths:
-                raise web.HTTPFound("/index.html")
+                raise web.HTTPFound(self.redirect_target)
             if path in self.chunked_paths:
                 return await self._stream(request, self._dispatch(request))
             if path in self.overrides:

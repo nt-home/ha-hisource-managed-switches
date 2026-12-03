@@ -31,7 +31,8 @@ PATH_LOGOUT = "/logout.cgi"
 PATH_PROTECTED = "/sys_SystemInfoRpm.html"
 LOGIN_MAX_MARKER = "login_max"
 COOKIE_NAME = "Cookies"
-REDIRECT_STUB = "redirect to index.html"
+LOGIN_PAGE = "index.html"
+REDIRECT_STUB = f"redirect to {LOGIN_PAGE}"
 
 
 async def _read_body(response: aiohttp.ClientResponse) -> bytes:
@@ -111,7 +112,11 @@ class HiSourceClient:
                         self._cookie = _session_cookie(response) or self._cookie
                     if 300 <= response.status < HTTP_ERROR_STATUS:  # noqa: PLR2004
                         # The switch redirects to the login page when not signed in.
-                        return REDIRECT_STUB
+                        # Any other redirect (for example a proxy sending HTTP to
+                        # HTTPS) says nothing about the credentials.
+                        if LOGIN_PAGE in response.headers.get("Location", ""):
+                            return REDIRECT_STUB
+                        raise CannotConnectError(f"HTTP {response.status}")
                     if response.status >= HTTP_ERROR_STATUS:
                         # A reverse proxy answers 502/503/504 when the switch sends
                         # something it rejects; that is a connection problem, never
@@ -167,7 +172,8 @@ class HiSourceClient:
     async def close(self) -> None:
         """Log out when logged in and close the session."""
         async with self._lock:
-            if self._logged_in:
+            # A login whose follow-up check failed still holds a session slot.
+            if self._logged_in or self._cookie:
                 with contextlib.suppress(CannotConnectError, CertificateError):
                     await self._fetch(PATH_LOGOUT)
                 self._logged_in = False

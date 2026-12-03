@@ -7,7 +7,7 @@ endpoint and never reads the Account or MAC address table pages.
 Usage (the password is read from the environment or a hidden prompt, never
 from the command line, and is never written to disk):
 
-    HISOURCE_HOST=10.7.7.21 python3 tools/capture_readonly.py OUT_DIR
+    HISOURCE_HOST=switch.example.org python3 tools/capture_readonly.py OUT_DIR
 
 MAC addresses, serial numbers and the password are redacted in the saved files.
 """
@@ -58,7 +58,10 @@ def main() -> int:
     """Capture the allow-listed pages into the output directory."""
     out = Path(sys.argv[1] if len(sys.argv) > 1 else "capture")
     out.mkdir(parents=True, exist_ok=True)
-    host = os.environ.get("HISOURCE_HOST", "10.7.7.21")
+    host = os.environ.get("HISOURCE_HOST", "")
+    if not host:
+        print("Set HISOURCE_HOST to the switch address.")
+        return 2
     user = os.environ.get("HISOURCE_USER", "admin")
     password = os.environ.get("HISOURCE_PASSWORD") or getpass.getpass(
         f"Password for {user}@{host}: "

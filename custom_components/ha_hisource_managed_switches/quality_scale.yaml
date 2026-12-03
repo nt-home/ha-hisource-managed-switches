@@ -40,8 +40,8 @@ rules:
     status: exempt
     comment: no triggers are provided
   entity-event-setup:
-    status: exempt
-    comment: event listeners are removed with the entity
+    status: done
+    comment: the event entity subscribes when added and unsubscribes with the entity
   entity-unique-id:
     status: done
     comment: <mac>_port<N>_<key>
@@ -108,8 +108,8 @@ rules:
     status: done
     comment: README
   docs-examples:
-    status: exempt
-    comment: documented in README
+    status: done
+    comment: README
   docs-known-limitations:
     status: done
     comment: README
@@ -123,8 +123,8 @@ rules:
     status: done
     comment: README
   docs-use-cases:
-    status: exempt
-    comment: documented in README
+    status: done
+    comment: README
   dynamic-devices:
     status: exempt
     comment: the port count is fixed per switch
@@ -161,7 +161,7 @@ rules:
     comment: the client is built on aiohttp inside the integration
   inject-websession:
     status: exempt
-    comment: a dedicated session per switch is required for the cookie jar
+    comment: a dedicated session per switch replays the raw session cookie itself
   strict-typing:
     status: done
     comment: mypy strict in CI

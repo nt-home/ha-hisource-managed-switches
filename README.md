@@ -1,5 +1,5 @@
 # HiSource Managed Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-0.8.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.0.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connection and Availability sensors, System Information and System Config diagnostics, restart and counter-reset buttons, and automation events.
 
@@ -36,9 +36,12 @@ Home Assistant custom integration that monitors and controls HiSource S21 manage
 
 ## Installation
 
-1. Copy `custom_components/ha_hisource_managed_switches` into the `custom_components` directory of the Home Assistant configuration, or add the repository to HACS as a custom integration repository.
+1. Add the repository to HACS as a custom integration repository and install HiSource Managed Switches, or copy `custom_components/ha_hisource_managed_switches` into the `custom_components` directory of the Home Assistant configuration.
 2. Restart Home Assistant.
-3. Install the development dependencies to run the checks:
+3. Add the integration under Settings, Devices & services.
+4. To remove it, delete the switch under Devices & services and restart Home Assistant. The encryption key store is deleted together with the last switch, and the integration logs out of the switch when it unloads.
+
+To run the checks, install the development dependencies:
 
 ```sh
 pip install -r requirements_test.txt
@@ -52,7 +55,7 @@ The integration is configured through the Home Assistant user interface (config 
   - Host accepts a host name, an IP address or a full URL such as `https://switch.example.org`; a URL sets SSL and the port (443 for `https`, 80 for `http`).
   - Port is optional; leave it empty to use 80 (443 with SSL).
   - User name defaults to `admin`. User name and password are at most 16 characters.
-  - Use SSL is on by default; switch it off if the switch or proxy listens on plain HTTP. Verify SSL certificate is off by default so a self-signed certificate works and is used only with Use SSL; while it is off a repair issue stays raised.
+  - Use SSL is on by default; switch it off if the switch or proxy listens on plain HTTP. Verify SSL certificate is on by default and is used only with Use SSL; turn it off only for a self-signed certificate, and while it is off a repair issue stays raised.
 - **Reconfigure** (Devices & services, the switch, Reconfigure) shows the same fields except the user name. Leave the password empty to keep the stored one; enter it again when you change the host, port or SSL setting. The switch must keep the same MAC address.
 - **Options** (Configure) is one page with collapsible sections. Saving reloads the switch.
   - Refresh, Status refresh: port configuration, link status and counters, 10 to 600 seconds, default 30 (`scan_interval`).
@@ -68,6 +71,21 @@ The integration is configured through the Home Assistant user interface (config 
 - Every port and device event is also fired on the bus as `ha_hisource_managed_switches_event`; the logbook lists it on the device's Activity card. Home Assistant also lists entity state changes there, so a reload or restart shows entities as Unavailable.
 - The Network MAC address and Feature jumbo frame MTU diagnostics are enabled by default; an entity that an earlier version registered as disabled is enabled when the switch loads, and one you disabled yourself stays disabled. Network addresses (subnet mask, gateway, DNS server), per-port configuration, speed limit and storm entities are disabled by default; enable them in the entity settings.
 - Configuration files: `custom_components/ha_hisource_managed_switches/manifest.json`, `hacs.json`, `pyproject.toml`.
+- **Supported devices.** Verified on the HiSource S21-5G (five copper ports, firmware `V2.0.1_20250416`, SoC AN8855) and on the same model behind a TLS-terminating reverse proxy. Other HiSource models with the same web interface may work but are not verified.
+- **Data updates.** The integration polls the switch locally. Each status refresh reads three pages in sequence (port configuration, link status, counters); identity and one System Config page are added on the slower cycle. After failed refreshes the interval backs off from 10 seconds up to 5 minutes, with jitter.
+- **Security.** Host, port, user name and password are stored encrypted (Fernet) with a key kept in a separate private store. The key rotates after 365 days or on demand with the administrator-only action `ha_hisource_managed_switches.rotate_secret_key`; the previous key is kept for one day after a rotation, then removed. Port switches and buttons need an administrator when a user triggers them. Port changes, Restart, Reset counters, key rotation, refused changes and failed sign-ins are written to the log as `audit` lines with the user id when there is one, and never with a password, address or MAC address. Diagnostics redact host, port, user name, password, MAC address and serial number.
+- **Known limitations.**
+  - The switch serves HTTP only, so the login and the session cookie cross the network unencrypted unless a TLS proxy is in front. Place the switch on an isolated management network.
+  - The switch allows only a few open sessions. The integration holds one and logs out on unload; close other browser sessions if setup reports no free session.
+  - Restart is not verified on hardware. A connection that drops while the switch restarts may show as a failed command, and the entities recover on the next successful refresh.
+  - The Cloud Connection page is read only and never changed.
+- **Troubleshooting.** The setup and repair messages name the cause:
+  - Cannot connect: check host, port, SSL and that the switch answers in a browser. An `HTTP 502` from a proxy means the proxy cannot reach the switch or is missing the header mappings above.
+  - Invalid authentication: re-enter the password when Home Assistant asks, or check the user name; both are at most 16 characters.
+  - No free session: close other sessions on the switch and reload the integration.
+  - Certificate error: install a valid certificate, or turn off Verify SSL certificate for a self-signed one (a repair issue then stays raised).
+  - Different switch at the address: the MAC address no longer matches; reconfigure the entry with the right address.
+  - Stored login cannot be read: the key store is missing or damaged; remove the switch and add it again.
 
 ## API Reference
 
@@ -204,6 +222,8 @@ automation:
 ```
 
 **Upgrading from 0.6.x.** The device event `device_rebooted` is now `node_rebooted`, the Connection sensor states `online`, `degraded` and `offline` are now `connected` and `disconnected`, and the Reboot button is named Restart; update automations that use the old names.
+
+**Upgrading to 1.0.0.** Verify SSL certificate is now on by default for new setups; existing switches keep the value they were set up with. Audit lines now include the user id and failures, and a failed login no longer keeps a session slot on the switch.
 
 ## Contributing
 

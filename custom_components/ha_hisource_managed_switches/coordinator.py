@@ -34,6 +34,7 @@ from .domain.errors import (
     DeviceError,
     InvalidAuthError,
     MaxSessionsError,
+    ParseError,
     ProtectedPortError,
 )
 from .domain.events import diff_snapshots
@@ -221,8 +222,9 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             )
             if not self._rebooting:
                 self._emit_device("device_unreachable")
-        if not isinstance(exc, CannotConnectError):
-            # The switch answered (certificate, session limit): it is online.
+        if isinstance(exc, ParseError) or not isinstance(exc, CannotConnectError):
+            # The switch answered (certificate, session limit, unusable page): it
+            # is online.
             self._mark_answered()
         elif (
             self.consecutive_failures >= DEGRADED_AFTER_FAILURES
@@ -243,10 +245,23 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         jitter = random.uniform(0, backoff * 0.1)  # noqa: S311
         self.update_interval = timedelta(seconds=max(self._base, backoff + jitter))
 
-    async def async_set_port_enabled(self, port: int, *, enabled: bool) -> None:
+    async def async_set_port_enabled(
+        self, port: int, *, enabled: bool, user_id: str | None = None
+    ) -> None:
         """Queue a change; changes within the window become one write per value."""
+        entry_id = self.config_entry.entry_id
         if not enabled and port in self.protected_ports:
+            audit("port_change", "denied", entry_id, user_id)
             raise ProtectedPortError
+        audit("port_change", "requested", entry_id, user_id)
+        try:
+            await self._async_queue_port(port, enabled)
+        except BaseException:
+            audit("port_change", "failure", entry_id, user_id)
+            raise
+        audit("port_change", "success", entry_id, user_id)
+
+    async def _async_queue_port(self, port: int, enabled: bool) -> None:
         batch = self._batch
         if batch is not None:
             batch.requests[port] = enabled
@@ -256,18 +271,24 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             return
         batch = self._batch = _Batch()
         batch.requests[port] = enabled
-        await asyncio.sleep(COALESCE_DELAY_SECONDS)
-        self._batch = None
         try:
+            await asyncio.sleep(COALESCE_DELAY_SECONDS)
+            self._batch = None
             await self._async_apply(batch.requests)
+        except asyncio.CancelledError:
+            # The leader was cancelled, not the callers that joined its batch:
+            # they get a command error instead of a foreign cancellation.
+            batch.error = CannotConnectError("cancelled")
+            raise
         except BaseException as exc:
             batch.error = exc
             raise
         finally:
+            if self._batch is batch:
+                self._batch = None
             batch.done.set()
 
     async def _async_apply(self, requests: Mapping[int, bool]) -> None:
-        audit("port_change", "requested", self.config_entry.entry_id)
         async with self._op_lock:
             confirmed: tuple[bool, ...] | None = None
             for value in (True, False):
@@ -289,21 +310,34 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             snapshot = replace(self.data, ports=ports_new)
             self._publish_events(snapshot)
             self.async_set_updated_data(snapshot)
-        audit("port_change", "success", self.config_entry.entry_id)
 
-    async def async_clear_counters(self) -> None:
+    async def async_clear_counters(self, user_id: str | None = None) -> None:
         """Ask the switch to clear all counters; never retried."""
-        audit("clear_counters", "requested", self.config_entry.entry_id)
-        async with self._op_lock:
-            await self.client.async_clear_counters([p.number for p in self.data.ports])
+        entry_id = self.config_entry.entry_id
+        audit("clear_counters", "requested", entry_id, user_id)
+        try:
+            async with self._op_lock:
+                await self.client.async_clear_counters(
+                    [p.number for p in self.data.ports]
+                )
+        except DeviceError:
+            audit("clear_counters", "failure", entry_id, user_id)
+            raise
+        audit("clear_counters", "success", entry_id, user_id)
         self._emit_device("counters_reset")
         await self.async_request_refresh()
 
-    async def async_reboot(self) -> None:
+    async def async_reboot(self, user_id: str | None = None) -> None:
         """Reboot the switch once and mark the entities unavailable."""
-        audit("reboot", "requested", self.config_entry.entry_id)
-        async with self._op_lock:
-            await self.client.async_reboot()
+        entry_id = self.config_entry.entry_id
+        audit("reboot", "requested", entry_id, user_id)
+        try:
+            async with self._op_lock:
+                await self.client.async_reboot()
+        except DeviceError:
+            audit("reboot", "failure", entry_id, user_id)
+            raise
+        audit("reboot", "success", entry_id, user_id)
         self._emit_device("node_reboot_requested")
         self._rebooting = True
         self.last_update_success = False

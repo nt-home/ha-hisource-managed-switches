@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -128,12 +129,12 @@ async def test_repr_of_settings_hides_password() -> None:
     assert PASSWORD not in repr(SETTINGS)
 
 
-async def test_rotation_leaves_one_key_and_reencrypts_all(
+async def test_rotation_keeps_the_previous_key_and_reencrypts_all(
     hass: HomeAssistant,
     hass_storage: dict[str, Any],
     mock_entry: MockConfigEntry,
 ) -> None:
-    """After rotation one new key remains and every sensitive key is re-encrypted."""
+    """A rotation adds a new key, keeps the previous one and re-encrypts everything."""
     mock_entry.add_to_hass(hass)
     other = MockConfigEntry(
         domain=DOMAIN,
@@ -146,8 +147,9 @@ async def test_rotation_leaves_one_key_and_reencrypts_all(
 
     await credentials.async_rotate_key(hass)
 
-    (new_key,) = _keys(hass_storage)
+    new_key, kept_key = _keys(hass_storage)
     assert new_key != old_key
+    assert kept_key == old_key
     cipher = SecretCipher([new_key])
     for entry in (mock_entry, other):
         for key in SENSITIVE_KEYS:
@@ -212,3 +214,78 @@ async def test_existing_key_store_is_reused(
     assert await credentials.async_decrypt_secret(hass, token) == "x"
     assert await credentials.async_encrypt_secret(hass, "y")
     assert _keys(hass_storage) == [key]
+
+
+async def test_maintain_retires_the_previous_key_after_a_day(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    mock_entry: MockConfigEntry,
+) -> None:
+    """The previous key goes once the rotation is safely stored, not before."""
+    mock_entry.add_to_hass(hass)
+    await credentials.async_rotate_key(hass)
+    assert len(_keys(hass_storage)) == 2
+    await credentials.async_maintain_keys(hass)
+    assert len(_keys(hass_storage)) == 2
+
+    stamp = (datetime.now(UTC) - timedelta(days=2)).isoformat()
+    hass_storage[KEY]["data"]["rotated_at"] = stamp
+    await credentials.async_maintain_keys(hass)
+    assert len(_keys(hass_storage)) == 1
+    assert hass_storage[KEY]["data"]["rotated_at"] == stamp
+    assert await credentials.async_decrypt_settings(hass, mock_entry.data) == SETTINGS
+
+
+async def test_maintain_keeps_a_key_that_an_entry_still_needs(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    mock_entry: MockConfigEntry,
+) -> None:
+    """An entry still encrypted with the old key blocks the retirement."""
+    mock_entry.add_to_hass(hass)
+    (old_key,) = _keys(hass_storage)
+    stale = MockConfigEntry(
+        domain=DOMAIN,
+        unique_id="11:22:33:44:55:66",
+        data={key: SecretCipher([old_key]).encrypt("x") for key in SENSITIVE_KEYS},
+    )
+    stale.add_to_hass(hass)
+    await credentials.async_rotate_key(hass)
+    # Put the old ciphertext back, as if the save of the new one never happened.
+    hass.config_entries.async_update_entry(
+        stale,
+        data={key: SecretCipher([old_key]).encrypt("x") for key in SENSITIVE_KEYS},
+    )
+    hass_storage[KEY]["data"]["rotated_at"] = (
+        datetime.now(UTC) - timedelta(days=2)
+    ).isoformat()
+    await credentials.async_maintain_keys(hass)
+    assert len(_keys(hass_storage)) == 2
+
+
+async def test_maintain_rotates_an_old_key_once_for_concurrent_callers(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    mock_entry: MockConfigEntry,
+) -> None:
+    """Entries that set up together share one rotation, not one each."""
+    mock_entry.add_to_hass(hass)
+    (old_key,) = _keys(hass_storage)
+    hass_storage[KEY]["data"]["rotated_at"] = (
+        datetime.now(UTC) - timedelta(days=400)
+    ).isoformat()
+    await asyncio.gather(
+        credentials.async_maintain_keys(hass), credentials.async_maintain_keys(hass)
+    )
+    keys = _keys(hass_storage)
+    assert len(keys) == 2
+    assert keys[1] == old_key
+    assert await credentials.async_decrypt_settings(hass, mock_entry.data) == SETTINGS
+
+
+async def test_maintain_without_a_key_store_does_nothing(
+    hass: HomeAssistant, hass_storage: dict[str, Any]
+) -> None:
+    """No key store means nothing to rotate and nothing is created."""
+    await credentials.async_maintain_keys(hass)
+    assert KEY not in hass_storage

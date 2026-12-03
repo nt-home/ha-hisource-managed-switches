@@ -538,3 +538,110 @@ async def test_refusal_after_outage_announces_online(
     await coordinator.async_refresh()
     assert coordinator.availability_state == "online"
     assert _kinds(events)[-1] == (0, "node_online")
+
+
+async def test_cancelled_leader_never_blocks_later_toggles(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """Cancelling the first caller fails its batch and leaves the queue usable."""
+    fake_port.async_set_ports_enabled.return_value = (True, True, False, True, True)
+    leader = asyncio.create_task(coordinator.async_set_port_enabled(1, enabled=False))
+    await asyncio.sleep(0)
+    follower = asyncio.create_task(coordinator.async_set_port_enabled(2, enabled=False))
+    await asyncio.sleep(0)
+    leader.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await leader
+    with pytest.raises(CannotConnectError):
+        await follower
+    fake_port.async_set_ports_enabled.assert_not_awaited()
+    await asyncio.wait_for(coordinator.async_set_port_enabled(3, enabled=False), 2)
+    fake_port.async_set_ports_enabled.assert_awaited_once()
+
+
+async def test_cancelled_write_frees_the_queue(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A write cancelled mid-flight frees the queue for the next change."""
+    started = asyncio.Event()
+
+    async def slow(*args: Any, **kwargs: Any) -> tuple[bool, ...]:
+        started.set()
+        await asyncio.sleep(10)
+        return (True,) * 5
+
+    fake_port.async_set_ports_enabled.side_effect = slow
+    leader = asyncio.create_task(coordinator.async_set_port_enabled(1, enabled=False))
+    await started.wait()
+    leader.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await leader
+    # The queue is free again: the next change starts a new batch.
+    fake_port.async_set_ports_enabled.side_effect = None
+    fake_port.async_set_ports_enabled.return_value = (True, True, True, True, False)
+    await asyncio.wait_for(coordinator.async_set_port_enabled(5, enabled=False), 2)
+
+
+async def test_port_change_audit_carries_the_user_and_failures(
+    coordinator: HiSourceCoordinator,
+    fake_port: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Every outcome of a user's port change is audited with that user's id."""
+    caplog.set_level(logging.INFO, logger=AUDIT)
+    entry = coordinator.config_entry.entry_id
+    fake_port.async_set_ports_enabled.return_value = (False, True, True, True, True)
+    await coordinator.async_set_port_enabled(1, enabled=False, user_id="u-1")
+    assert f"event=port_change outcome=success entry={entry} user=u-1" in caplog.text
+    fake_port.async_set_ports_enabled.side_effect = CannotConnectError
+    with pytest.raises(CannotConnectError):
+        await coordinator.async_set_port_enabled(2, enabled=False, user_id="u-2")
+    assert f"event=port_change outcome=failure entry={entry} user=u-2" in caplog.text
+
+
+async def test_protected_port_refusal_is_audited(
+    hass: HomeAssistant,
+    mock_adapter: MagicMock,
+    mock_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A refused disable of a protected port leaves an audit record."""
+    caplog.set_level(logging.INFO, logger=AUDIT)
+    coordinator = await _setup(hass, mock_entry, {OPT_PROTECTED_PORTS: ["5"]})
+    with pytest.raises(ProtectedPortError):
+        await coordinator.async_set_port_enabled(5, enabled=False, user_id="u-3")
+    assert "event=port_change outcome=denied" in caplog.text
+    assert "user=u-3" in caplog.text
+
+
+async def test_maintenance_failures_are_audited(
+    coordinator: HiSourceCoordinator,
+    fake_port: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Reboot and counter reset record success and failure with the user."""
+    caplog.set_level(logging.INFO, logger=AUDIT)
+    fake_port.async_reboot.side_effect = CannotConnectError
+    with pytest.raises(CannotConnectError):
+        await coordinator.async_reboot("u-4")
+    fake_port.async_clear_counters.side_effect = CannotConnectError
+    with pytest.raises(CannotConnectError):
+        await coordinator.async_clear_counters("u-4")
+    assert "event=reboot outcome=failure" in caplog.text
+    assert "event=clear_counters outcome=failure" in caplog.text
+    fake_port.async_clear_counters.side_effect = None
+    await coordinator.async_clear_counters("u-5")
+    assert "event=clear_counters outcome=success" in caplog.text
+    assert "user=u-5" in caplog.text
+
+
+async def test_unusable_page_does_not_mark_the_switch_offline(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock, events: Events
+) -> None:
+    """A switch that answers with unusable data is online, never offline."""
+    fake_port.async_fetch.side_effect = ParseError
+    for _ in range(4):
+        await coordinator.async_refresh()
+    assert coordinator.consecutive_failures == 4
+    assert coordinator.availability_state == "online"
+    assert (0, "node_offline") not in _kinds(events)

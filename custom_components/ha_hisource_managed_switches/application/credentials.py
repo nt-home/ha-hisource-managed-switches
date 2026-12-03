@@ -30,6 +30,9 @@ if TYPE_CHECKING:
 STORAGE_KEY = f"{DOMAIN}.key"
 STORAGE_VERSION = 1
 ROTATION_MAX_AGE = timedelta(days=365)
+# The previous key stays in the store after a rotation until the re-encrypted
+# entries have certainly reached the disk (Home Assistant saves them with a delay).
+KEY_RETIRE_AFTER = timedelta(days=1)
 
 
 @dataclass
@@ -135,42 +138,97 @@ async def async_decrypt_settings(
     )
 
 
+async def _async_rotate_locked(hass: HomeAssistant, vault: _Vault) -> None:
+    """Re-encrypt every entry with a new key; the caller holds the vault lock.
+
+    Config entries are saved by Home Assistant with a delay, so the key that
+    encrypted the stored ciphertext is kept next to the new one until
+    ``async_maintain_keys`` retires it; a crash right after a rotation can then
+    never leave ciphertext without its key.
+    """
+    await _async_load(hass, vault, create=False)
+    assert vault.cipher is not None  # noqa: S101
+    newest = generate_key()
+    previous = vault.keys[0]
+    keys = [newest, *vault.keys]
+    store = _store(hass)
+    await store.async_save({"keys": keys, "rotated_at": datetime.now(UTC).isoformat()})
+    vault.cipher = SecretCipher(keys)
+    vault.keys = keys
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        updated = dict(entry.data)
+        for key in SENSITIVE_KEYS:
+            updated[key] = vault.cipher.rotate(str(entry.data.get(key, "")))
+        hass.config_entries.async_update_entry(entry, data=updated)
+    kept = [newest, previous]
+    await store.async_save({"keys": kept, "rotated_at": datetime.now(UTC).isoformat()})
+    vault.cipher = SecretCipher(kept)
+    vault.keys = kept
+
+
 async def async_rotate_key(hass: HomeAssistant) -> None:
     """Re-encrypt every entry with a new key; both saves keep the order of SR-004."""
     vault = _vault(hass)
     async with vault.lock:
-        await _async_load(hass, vault, create=False)
-        assert vault.cipher is not None  # noqa: S101
-        newest = generate_key()
-        keys = [newest, *vault.keys]
-        store = _store(hass)
-        await store.async_save(
-            {"keys": keys, "rotated_at": datetime.now(UTC).isoformat()}
-        )
-        vault.cipher = SecretCipher(keys)
-        for entry in hass.config_entries.async_entries(DOMAIN):
-            updated = dict(entry.data)
-            for key in SENSITIVE_KEYS:
-                updated[key] = vault.cipher.rotate(str(entry.data.get(key, "")))
-            hass.config_entries.async_update_entry(entry, data=updated)
-        await store.async_save(
-            {"keys": [newest], "rotated_at": datetime.now(UTC).isoformat()}
-        )
-        vault.cipher = SecretCipher([newest])
-        vault.keys = [newest]
+        await _async_rotate_locked(hass, vault)
+
+
+def _rotated_at(data: object) -> datetime | None:
+    stamp = data.get("rotated_at") if isinstance(data, dict) else None
+    if not isinstance(stamp, str):
+        return None
+    try:
+        rotated = datetime.fromisoformat(stamp)
+    except ValueError:
+        return None
+    return rotated if rotated.tzinfo else rotated.replace(tzinfo=UTC)
 
 
 async def async_rotation_due(hass: HomeAssistant) -> bool:
     """Return True when the newest key is older than 365 days."""
-    data = await _store(hass).async_load()
-    stamp = data.get("rotated_at") if isinstance(data, dict) else None
-    if not isinstance(stamp, str):
-        return False
+    rotated = _rotated_at(await _store(hass).async_load())
+    return rotated is not None and datetime.now(UTC) - rotated > ROTATION_MAX_AGE
+
+
+async def async_maintain_keys(hass: HomeAssistant) -> None:
+    """Rotate an old key and retire the previous one, under the vault lock.
+
+    The check runs inside the lock, so entries that set up at the same time rotate
+    once, not once each.
+
+    Raises:
+        SecretUnavailableError: A stored secret or key is unreadable during a
+            rotation.
+    """
+    vault = _vault(hass)
+    async with vault.lock:
+        data = await _store(hass).async_load()
+        rotated = _rotated_at(data)
+        if rotated is None:
+            return
+        age = datetime.now(UTC) - rotated
+        if age > ROTATION_MAX_AGE:
+            await _async_rotate_locked(hass, vault)
+        elif age > KEY_RETIRE_AFTER and len(_valid_keys(data)) > 1:
+            await _async_retire_locked(hass, vault, data)
+
+
+async def _async_retire_locked(hass: HomeAssistant, vault: _Vault, data: Any) -> None:
+    """Drop the previous keys once every entry decrypts with the newest alone.
+
+    An entry that still needs an older key keeps all keys in place.
+    """
+    newest = _valid_keys(data)[0]
+    cipher = SecretCipher([newest])
     try:
-        rotated = datetime.fromisoformat(stamp)
-    except ValueError:
-        return False
-    return datetime.now(UTC) - rotated > ROTATION_MAX_AGE
+        for entry in hass.config_entries.async_entries(DOMAIN):
+            for key in SENSITIVE_KEYS:
+                cipher.decrypt(str(entry.data.get(key, "")))
+    except SecretUnavailableError:
+        return
+    await _store(hass).async_save({"keys": [newest], "rotated_at": data["rotated_at"]})
+    vault.cipher = cipher
+    vault.keys = [newest]
 
 
 async def async_remove_key(hass: HomeAssistant) -> None:

@@ -43,14 +43,14 @@ class _MaintenanceButton(HiSourceEntity, ButtonEntity):
 
     _attr_entity_registry_enabled_default = False
 
-    async def _async_run(self) -> None:
+    async def _async_run(self, user_id: str | None) -> None:
         raise NotImplementedError
 
     async def async_press(self) -> None:
         """Run the action once after the administrator check."""
         await self.async_require_admin()
         try:
-            await self._async_run()
+            await self._async_run(self._user_id)
         except DeviceError as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="command_failed"
@@ -66,8 +66,8 @@ class RebootButton(_MaintenanceButton):
         """Create the button."""
         super().__init__(coordinator, "reboot")
 
-    async def _async_run(self) -> None:
-        await self.coordinator.async_reboot()
+    async def _async_run(self, user_id: str | None) -> None:
+        await self.coordinator.async_reboot(user_id)
 
 
 class ClearCountersButton(_MaintenanceButton):
@@ -79,5 +79,5 @@ class ClearCountersButton(_MaintenanceButton):
         """Create the button."""
         super().__init__(coordinator, "clear_counters")
 
-    async def _async_run(self) -> None:
-        await self.coordinator.async_clear_counters()
+    async def _async_run(self, user_id: str | None) -> None:
+        await self.coordinator.async_clear_counters(user_id)
