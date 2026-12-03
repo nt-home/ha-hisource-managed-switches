@@ -195,6 +195,12 @@ PORT_SENSORS: tuple[PortSensorDescription, ...] = (
 
 DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
     DeviceSensorDescription(
+        key="clients_total",
+        translation_key="clients_total",
+        state_class=SensorStateClass.MEASUREMENT,
+        value_fn=lambda s: None if s.clients is None else len(s.clients),
+    ),
+    DeviceSensorDescription(
         key="firmware",
         translation_key="firmware",
         entity_category=EntityCategory.DIAGNOSTIC,

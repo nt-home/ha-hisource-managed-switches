@@ -1,7 +1,7 @@
 # HiSource Managed Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.0.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.1.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
-Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connection and Availability sensors, System Information and System Config diagnostics, restart and counter-reset buttons, and automation events.
+Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connection and Availability sensors, System Information and System Config diagnostics, restart and counter-reset buttons, a Network clients count with optional client join and leave events and presence trackers, and automation events.
 
 ## Table of Contents
 
@@ -22,7 +22,10 @@ Home Assistant custom integration that monitors and controls HiSource S21 manage
 - Reports System Information: MAC address, serial number, firmware, hardware version, IP address, subnet mask, gateway and DNS server.
 - Reports port configuration: configured speed, duplex and flow control, trunk group, loop state, ingress and egress speed limit, storm suppression and EEE.
 - Reports System Config: Port Isolate (VLAN mode), Loop Prevention, Jumbo Frame and its MTU, port mirroring, Cloud Connection and DHCP client.
-- Provides Reset counters and Restart buttons (in that order, so the critical action is last in Controls), plus port and device events for automations.
+- Provides Reset counters and Restart buttons (in that order, so the critical action is last in Controls), both enabled by default, plus port and device events for automations.
+- Counts the clients on the switch in **Network clients**: the MAC addresses the switch has learned on its ports. The count is always on.
+- Offers an optional **Clients** section in the options (all off by default): client join and leave events, presence trackers for every client (disabled by default) and a consider-home time.
+- Names the hub like the ha-linksys-velop integration: `HiSource <model> <last 4 characters of the serial>` (for example `HiSource AN8855 1234`); the device keeps the name set on the switch.
 - Lists link changes, outages, restarts, firmware updates and failed sign-ins on the Activity card of the device page as short sentences (for example `Lab switch port 3 link is down`).
 - Names entities by group so the device page lists them in priority order: Availability, Connection, Device events (Sensors card); Device, Feature, Network, then Port N (Diagnostic card); ports, Reset counters, then Restart (Controls card).
 - Sets up a switch on one connection page (host, port, user name, password, Use SSL, Verify SSL certificate); Home Assistant then asks for the device name and area in one step.
@@ -61,24 +64,27 @@ The integration is configured through the Home Assistant user interface (config 
   - Refresh, Status refresh: port configuration, link status and counters, 10 to 600 seconds, default 30 (`scan_interval`).
   - Refresh, System data refresh: identity, firmware and the System Config pages, 5 to 1440 minutes, default 10 (`slow_interval`). One page is read per status refresh, so a long cycle can be longer than this value.
   - Ports, Protected ports: ports that can never be disabled (`protected_ports`).
+  - Clients (collapsed by default): *Client join and leave events* fires `client_joined` and `client_left` (`client_events`, off by default); *Track all clients* creates a presence tracker for every client, disabled by default (`track_all_clients`, off by default); *Consider home* is how long a client stays home after it leaves the MAC table, 0 to 3600 seconds, default 180 (`consider_home`). The Network clients sensor does not depend on these options.
   - Device, Area: the area of the switch; clear it to remove the switch from its area.
 - The switch web interface serves HTTP only. To use HTTPS, put a TLS-terminating reverse proxy in front of it. The switch drops a `POST` whose header names are lower case (`content-length`), so HAProxy needs `h1-case-adjust` mappings for the common headers (global) and `option h1-case-adjust-bogus-server` (backend); otherwise login fails with a connection error (`HTTP 502`).
 - All System Config reads are read-only.
 - Entity names start with a group word, because the device page sorts each card by name: Availability and Connection (state), Device (firmware, hardware, serial number, online since), Feature (switch wide settings such as jumbo frame, loop prevention, port mirroring, VLAN mode), Network (addresses, DHCP client) and Port N. The same rule is used by the ha-linksys-velop integration. Existing entities keep their entity IDs; only the displayed names change.
-- Controls list the port switches, then Reset counters, then Restart (the former Reboot button; its entity ID is unchanged for existing installations). Both buttons have no entity category, so the device page has no Configuration card. Reset counters is enabled by default (an entity that an earlier version registered as disabled is enabled when the switch loads); Restart is disabled by default, so enable it in the entity settings.
+- Controls list the port switches, then Reset counters, then Restart (the former Reboot button; its entity ID is unchanged for existing installations). Both buttons have no entity category, so the device page has no Configuration card. Both buttons are enabled by default (an entity that an earlier version registered as disabled by the integration is enabled when the switch loads; one you disabled yourself stays disabled).
 - Entities that do the same job as in the ha-linksys-velop integration use the same icons: Availability (power plug, crossed out while offline), Connection, Cloud connection, IP address, Firmware, Device online since and Device events.
 - This integration was renamed from HiSource Smart Switches to HiSource Managed Switches: the domain is now `ha_hisource_managed_switches`, so remove the old integration and add the switch again after updating.
 - Every port and device event is also fired on the bus as `ha_hisource_managed_switches_event`; the logbook lists it on the device's Activity card. Home Assistant also lists entity state changes there, so a reload or restart shows entities as Unavailable.
 - The Network MAC address and Feature jumbo frame MTU diagnostics are enabled by default; an entity that an earlier version registered as disabled is enabled when the switch loads, and one you disabled yourself stays disabled. Network addresses (subnet mask, gateway, DNS server), per-port configuration, speed limit and storm entities are disabled by default; enable them in the entity settings.
 - Configuration files: `custom_components/ha_hisource_managed_switches/manifest.json`, `hacs.json`, `pyproject.toml`.
 - **Supported devices.** Verified on the HiSource S21-5G (five copper ports, firmware `V2.0.1_20250416`, SoC AN8855) and on the same model behind a TLS-terminating reverse proxy. Other HiSource models with the same web interface may work but are not verified.
-- **Data updates.** The integration polls the switch locally. Each status refresh reads three pages in sequence (port configuration, link status, counters); identity and one System Config page are added on the slower cycle. After failed refreshes the interval backs off from 10 seconds up to 5 minutes, with jitter.
+- **Data updates.** The integration polls the switch locally. Each status refresh reads three pages in sequence (port configuration, link status, counters) and then scans the MAC address table (one start and normally one read); a table that cannot be read keeps the last one; identity and one System Config page are added on the slower cycle. After failed refreshes the interval backs off from 10 seconds up to 5 minutes, with jitter.
 - **Security.** Host, port, user name and password are stored encrypted (Fernet) with a key kept in a separate private store. The key rotates after 365 days or on demand with the administrator-only action `ha_hisource_managed_switches.rotate_secret_key`; the previous key is kept for one day after a rotation, then removed. Port switches and buttons need an administrator when a user triggers them. Port changes, Restart, Reset counters, key rotation, refused changes and failed sign-ins are written to the log as `audit` lines with the user id when there is one, and never with a password, address or MAC address. Diagnostics redact host, port, user name, password, MAC address and serial number.
 - **Known limitations.**
   - The switch serves HTTP only, so the login and the session cookie cross the network unencrypted unless a TLS proxy is in front. Place the switch on an isolated management network.
   - The switch allows only a few open sessions. The integration holds one and logs out on unload; close other browser sessions if setup reports no free session.
   - Restart is not verified on hardware. A connection that drops while the switch restarts may show as a failed command, and the entities recover on the next successful refresh.
   - The Cloud Connection page is read only and never changed.
+  - Clients are MAC addresses the switch has learned, so they include other network devices (routers, access points, other switches) and carry no names or IP addresses; the events and trackers use the MAC address. A switch keeps an address for about five minutes after the device goes quiet, so a disconnect shows up with that delay, on top of the two refreshes a change must hold before an event fires. The first table after a start fires no events.
+  - Turning Client join and leave events or Track all clients off removes the client event entity or the trackers when the switch reloads (saving the options reloads it).
 - **Troubleshooting.** The setup and repair messages name the cause:
   - Cannot connect: check host, port, SSL and that the switch answers in a browser. An `HTTP 502` from a proxy means the proxy cannot reach the switch or is missing the header mappings above.
   - Invalid authentication: re-enter the password when Home Assistant asks, or check the user name; both are at most 16 characters.
@@ -97,6 +103,7 @@ The integration publishes events for automations in three ways: event entities (
 | ------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sensor.<switch>_connection`   | `connected`, `disconnected`            | Network state: `connected` while Home Assistant reads data from the switch, `disconnected` after any failed refresh.                                                                                                                  |
 | `sensor.<switch>_availability` | `online`, `offline`                    | Physical state: `offline` only after three refreshes in a row in which the switch gave no answer. A switch that answers with a refusal (rejected login, session limit, certificate error) is disconnected but still online.            |
+| `sensor.<switch>_network_clients` | number | Clients on the switch: the learned MAC addresses (the switch's own address is left out). Unknown until the first table has been read. Works with the Clients options on or off. |
 | `sensor.<switch>_device_online_since` | timestamp (Diagnostic)          | When Home Assistant first saw the switch online after setup, a restart or an offline outage. The attribute `online_for` spells out the time, for example `1 year, 2 months, 1 week, 3 days, 4 hours, 5 minutes`. Zero parts are left out. |
 
 The switch reports no uptime of its own, so Device online since counts from the moment Home Assistant first saw it online. A year counts as 365 days and a month as 30 days. Home Assistant also shows the timestamp as a relative time.
@@ -127,9 +134,16 @@ The switch reports no uptime of its own, so Device online since counts from the 
 | `port_loop_detected` | Loop Prevention reports a loop on a port              | `previous` `ok`, `new` `loop`                 | `<name> port 3 detected a network loop`          |
 | `port_loop_cleared`  | The loop on a port is gone                            | `previous` `loop`, `new` `ok`                 | `<name> port 3 network loop cleared`             |
 
-Every event carries `port`, `previous`, `new` and `timestamp` (UTC ISO 8601). Events carry no host, password or MAC address. An event is detected between two refreshes, so its delay is at most one status refresh interval, and a change shorter than the interval is not seen. Port loop events need the slower System Config read, so they can arrive a few minutes late.
+**Client events.** Fired on `event.<switch>_network_client_activity`, which exists only while *Client join and leave events* is on. The names are the same as the client events of the ha-linksys-velop integration. The event data carries `client_mac`, `client_name` (the MAC address, because the switch knows no names) and `port` (the port the client sits on). A change must hold for two refreshes before it fires, and the first table after a start fires nothing. A client that moves to another port leaves the old port and joins the new one.
 
-**Bus event.** `ha_hisource_managed_switches_event` has the fields `type`, `port`, `previous`, `new`, `timestamp`, `device_id` and `device_name`:
+| Event type      | When                                           | Activity card                               |
+| --------------- | ---------------------------------------------- | ------------------------------------------- |
+| `client_joined` | A MAC address appears in the table of a port   | `<name> <MAC> connected on port 3`          |
+| `client_left`   | A MAC address leaves the table of its port     | `<name> <MAC> disconnected from port 3`     |
+
+Every event carries `port`, `previous`, `new` and `timestamp` (UTC ISO 8601). Events carry no host, password or switch MAC address (client events carry the MAC address of the client). An event is detected between two refreshes, so its delay is at most one status refresh interval, and a change shorter than the interval is not seen. Port loop events need the slower System Config read, so they can arrive a few minutes late.
+
+**Bus event.** `ha_hisource_managed_switches_event` has the fields `type`, `port`, `previous`, `new`, `timestamp`, `device_id` and `device_name`, plus `client_mac` and `client_name` for client events:
 
 ```yaml
 event_type: ha_hisource_managed_switches_event

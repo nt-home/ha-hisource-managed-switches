@@ -68,7 +68,7 @@ async def test_user_flow_http(hass: HomeAssistant, fake_port: MagicMock) -> None
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert "area_id" not in result["data"]
-    assert result["title"] == "Lab switch"
+    assert result["title"] == "HiSource AN8855 0001"
     data = result["data"]
     for key in ("host", "port", "username", "password"):
         assert data[key].startswith("enc:v1:")
@@ -168,7 +168,7 @@ async def test_user_flow_explicit_port_and_untitled(
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {**USER_INPUT, "port": 8080}
     )
-    assert result["title"] == f"HiSource {MAC[-5:]}"
+    assert result["title"] == "HiSource AN8855 0001"
     settings = await async_decrypt_settings(hass, result["data"])
     assert settings.port == 8080
 
@@ -534,7 +534,7 @@ async def test_options_not_loaded(
     result = await hass.config_entries.options.async_init(mock_entry.entry_id)
     assert result["type"] is FlowResultType.FORM
     # The switch device exists only once the entry has loaded.
-    assert list(_section_keys(result)) == ["refresh", "ports"]
+    assert list(_section_keys(result)) == ["refresh", "ports", "clients"]
     ports = result["data_schema"].schema["ports"].schema.schema
     selector = next(iter(ports.values()))
     assert len(selector.config["options"]) == 8
@@ -543,6 +543,7 @@ async def test_options_not_loaded(
         {
             "refresh": {"scan_interval": 45, "slow_interval": 20},
             "ports": {"protected_ports": ["1"]},
+            "clients": {},
         },
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
@@ -550,6 +551,9 @@ async def test_options_not_loaded(
         "scan_interval": 45,
         "slow_interval": 20,
         "protected_ports": ["1"],
+        "client_events": False,
+        "track_all_clients": False,
+        "consider_home": 180,
     }
 
 
@@ -590,7 +594,11 @@ async def test_options_refresh_out_of_range_is_rejected(
     with pytest.raises(InvalidData):
         await hass.config_entries.options.async_configure(
             result["flow_id"],
-            {"refresh": refresh, "ports": {"protected_ports": []}},
+            {
+                "refresh": refresh,
+                "ports": {"protected_ports": []},
+                "clients": {},
+            },
         )
 
 
@@ -620,7 +628,7 @@ async def test_options_loaded_uses_port_count_and_assigns_the_area(
     fake_port.async_fetch = AsyncMock(return_value=make_snapshot())
     await _loaded(hass, mock_entry)
     result = await hass.config_entries.options.async_init(mock_entry.entry_id)
-    assert list(_section_keys(result)) == ["refresh", "ports", "device"]
+    assert list(_section_keys(result)) == ["refresh", "ports", "clients", "device"]
     ports = result["data_schema"].schema["ports"].schema.schema
     selector = next(iter(ports.values()))
     assert selector.config["options"] == ["1", "2", "3", "4", "5"]
@@ -630,6 +638,7 @@ async def test_options_loaded_uses_port_count_and_assigns_the_area(
         {
             "refresh": {"scan_interval": 20, "slow_interval": 15},
             "ports": {"protected_ports": ["5"]},
+            "clients": {},
             "device": {"area_id": area.id},
         },
     )
@@ -651,6 +660,7 @@ async def test_options_loaded_uses_port_count_and_assigns_the_area(
         {
             "refresh": {"scan_interval": 20, "slow_interval": 15},
             "ports": {"protected_ports": ["5"]},
+            "clients": {},
             "device": {},
         },
     )
@@ -674,6 +684,7 @@ async def test_options_unchanged_area_is_left_alone(
         {
             "refresh": {"scan_interval": 30, "slow_interval": 10},
             "ports": {},
+            "clients": {},
             "device": {},
         },
     )
@@ -707,7 +718,7 @@ async def test_options_form_serialises_for_the_frontend(
     fields = probatio.to_field_list(
         result["data_schema"], custom_serializer=cv.custom_serializer
     )
-    assert [f["name"] for f in fields] == ["refresh", "ports", "device"]
+    assert [f["name"] for f in fields] == ["refresh", "ports", "clients", "device"]
     assert all(f["type"] == "expandable" for f in fields)
 
 

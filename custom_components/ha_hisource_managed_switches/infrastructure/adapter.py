@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import TYPE_CHECKING, Any
 
 from ..domain.errors import CannotConnectError, InvalidInputError, ParseError
-from ..domain.models import Snapshot, SystemSettings
+from ..domain.models import ClientEntry, Snapshot, SystemSettings
 from .parser import (
     build_ports,
+    parse_clients,
     parse_cloud,
     parse_counters,
     parse_eee,
@@ -42,6 +44,15 @@ PATH_SYSTEM_INFO = "/sys_SystemInfoRpm.html"
 PATH_PORT_SETTINGS = "/sys_portsetting.html"
 PATH_PORT_STATUS = "/portCur.xml"
 PATH_COUNTERS = "/mibState.xml"
+PATH_CLIENTS_START = "/freshdynamicmac.cgi"
+PATH_CLIENTS = "/dynamicmacentry.xml"
+# The switch walks its MAC table in the background: start a scan, then poll. A scan
+# page holds at most 64 entries; a follow-up start continues with the next page.
+CLIENT_PAGE_SIZE = 64
+CLIENT_PAGE_REQUESTS = 4
+CLIENT_MAX_POLLS = 12
+CLIENT_MAX_ENTRIES = 512
+CLIENT_POLL_DELAY_SECONDS = 0.25
 PATH_PORT_SETTING_WRITE = "/port_setting.cgi"
 PATH_CLEAR_COUNTERS = "/clear_mib_counter.cgi"
 PATH_REBOOT = "/reboot.cgi"
@@ -60,6 +71,10 @@ SECTION_PAGES: dict[str, tuple[str, Callable[[str, int], Any]]] = {
     "mirror": ("/cfg_PortMirrorRpm.html", lambda body, _count: parse_mirror(body)),
     "cloud": ("/cfg_CloudConnection.html", lambda body, _count: parse_cloud(body)),
 }
+
+
+def _scan_params(*, first: bool) -> dict[str, int]:
+    return {"firstreq": int(first), "times": CLIENT_PAGE_REQUESTS}
 
 
 def port_mask(ports: Collection[int], count: int) -> int:
@@ -86,6 +101,8 @@ class HiSourceAdapter:
         self._sections: dict[str, Any] = {}
         self._section_due: dict[str, float] = {}
         self._sections_loaded = False
+        # Last complete MAC table; kept when a scan fails so clients never flap.
+        self._clients: tuple[ClientEntry, ...] | None = None
 
     async def async_get_identity(self) -> DeviceIdentity:
         """Return the identity, fetching it when missing or older than 10 minutes."""
@@ -110,11 +127,47 @@ class HiSourceAdapter:
         # pages, so no refresh exceeds the documented request budget.
         if not identity_renewed or not self._sections_loaded:
             await self._refresh_sections(count)
+        await self._refresh_clients(identity.mac, count)
         return Snapshot(
             identity=identity,
             ports=build_ports(config, status, counters, self._sections),
             system=self._system_settings(),
+            clients=self._clients,
         )
+
+    async def _refresh_clients(self, own_mac: str, count: int) -> None:
+        """Read the learned MAC addresses; a failed scan keeps the last table.
+
+        Only a lost session propagates (it is handled like any other request). A
+        partial table is never published, because it would look like clients that
+        left.
+        """
+        entries: list[ClientEntry] = []
+        try:
+            await self._client.request(PATH_CLIENTS_START, _scan_params(first=True))
+            page = 0
+            for poll in range(CLIENT_MAX_POLLS):
+                complete, rows = parse_clients(
+                    await self._client.request(PATH_CLIENTS), count, own_mac
+                )
+                page += len(rows)
+                entries.extend(rows)
+                if len(entries) > CLIENT_MAX_ENTRIES:
+                    raise ParseError("clients")
+                if complete:
+                    self._clients = tuple(dict.fromkeys(entries))
+                    return
+                if page >= CLIENT_PAGE_SIZE:
+                    page = 0
+                    await self._client.request(
+                        PATH_CLIENTS_START, _scan_params(first=False)
+                    )
+                elif poll + 1 < CLIENT_MAX_POLLS:
+                    await asyncio.sleep(CLIENT_POLL_DELAY_SECONDS)
+        except ParseError, CannotConnectError:
+            _LOGGER.debug("The MAC address table could not be read")
+            return
+        _LOGGER.debug("The MAC address table scan did not finish")
 
     async def _refresh_sections(self, count: int) -> None:
         """Read the System Config pages that are due: all at setup, then one each.

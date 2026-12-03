@@ -40,6 +40,7 @@ from .const import (
     CONF_SSL,
     CONF_VERIFY_SSL,
     CONFIG_ENTRY_MINOR_VERSION,
+    DEFAULT_CONSIDER_HOME,
     DEFAULT_PORT_HTTP,
     DEFAULT_PORT_HTTPS,
     DEFAULT_SCAN_INTERVAL,
@@ -48,13 +49,19 @@ from .const import (
     DEFAULT_USERNAME,
     DEFAULT_VERIFY_SSL,
     DOMAIN,
+    MAX_CONSIDER_HOME,
     MAX_SCAN_INTERVAL,
     MAX_SLOW_INTERVAL,
+    MIN_CONSIDER_HOME,
     MIN_SCAN_INTERVAL,
     MIN_SLOW_INTERVAL,
+    OPT_CLIENT_EVENTS,
+    OPT_CONSIDER_HOME,
     OPT_PROTECTED_PORTS,
     OPT_SCAN_INTERVAL,
     OPT_SLOW_INTERVAL,
+    OPT_TRACK_ALL,
+    SECTION_CLIENTS,
     SECTION_DEVICE,
     SECTION_PORTS,
     SECTION_REFRESH,
@@ -99,6 +106,16 @@ _MINUTES = NumberSelector(
         max=MAX_SLOW_INTERVAL,
         step=1,
         unit_of_measurement="min",
+        mode=NumberSelectorMode.BOX,
+    )
+)
+
+_CONSIDER_HOME = NumberSelector(
+    NumberSelectorConfig(
+        min=MIN_CONSIDER_HOME,
+        max=MAX_CONSIDER_HOME,
+        step=1,
+        unit_of_measurement="s",
         mode=NumberSelectorMode.BOX,
     )
 )
@@ -224,14 +241,14 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
         """Return the options flow."""
         return HiSourceOptionsFlow()
 
-    async def _async_probe(self, settings: ConnectionSettings) -> tuple[str, str] | str:
-        """Probe and return (mac, name) or an error key."""
+    async def _async_probe(self, settings: ConnectionSettings) -> DeviceIdentity | str:
+        """Probe and return the identity or an error key."""
         try:
             identity = await async_probe_device(self.hass, settings)
         except DeviceError as exc:
             audit("setup", "failure")
             return _error_key(exc)
-        return identity.mac, identity.name
+        return identity
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -265,10 +282,11 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
         probe = await self._async_probe(settings)
         if isinstance(probe, str):
             return probe
-        self._mac, name = probe
+        self._mac = probe.mac
         await self.async_set_unique_id(self._mac)
         self._abort_if_unique_id_configured()
-        self._title = name or f"HiSource {self._mac[-5:]}"
+        # Built like the hub title of ha-linksys-velop: brand, model, serial suffix.
+        self._title = probe.title
         audit("setup", "success")
         _audit_certificate_bypass(settings)
         # Home Assistant's own "Name and assign" dialog asks for the name and
@@ -376,7 +394,7 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
 
 
 class HiSourceOptionsFlow(OptionsFlowWithReload):
-    """Refresh intervals, protected ports and the area of the switch."""
+    """Refresh intervals, protected ports, clients and the area of the switch."""
 
     def _device(self) -> dr.DeviceEntry | None:
         """Return the switch device, which exists once the entry has loaded."""
@@ -423,12 +441,27 @@ class HiSourceOptionsFlow(OptionsFlowWithReload):
                 )
             )
         }
+        clients = {
+            probatio.Required(
+                OPT_CLIENT_EVENTS, default=options.get(OPT_CLIENT_EVENTS, False)
+            ): BooleanSelector(),
+            probatio.Required(
+                OPT_TRACK_ALL, default=options.get(OPT_TRACK_ALL, False)
+            ): BooleanSelector(),
+            probatio.Required(
+                OPT_CONSIDER_HOME,
+                default=options.get(OPT_CONSIDER_HOME, DEFAULT_CONSIDER_HOME),
+            ): _CONSIDER_HOME,
+        }
         schema: dict[Any, Any] = {
             probatio.Required(SECTION_REFRESH): section(
                 probatio.Schema(refresh), {"collapsed": False}
             ),
             probatio.Required(SECTION_PORTS): section(
                 probatio.Schema(ports), {"collapsed": False}
+            ),
+            probatio.Required(SECTION_CLIENTS): section(
+                probatio.Schema(clients), {"collapsed": True}
             ),
         }
         if device is not None:
@@ -456,10 +489,14 @@ class HiSourceOptionsFlow(OptionsFlowWithReload):
 def _flatten_options(user_input: Mapping[str, Any]) -> dict[str, Any]:
     """Store the sectioned form as the flat options the coordinator reads."""
     refresh = user_input[SECTION_REFRESH]
+    clients = user_input[SECTION_CLIENTS]
     return {
         OPT_SCAN_INTERVAL: int(refresh[OPT_SCAN_INTERVAL]),
         OPT_SLOW_INTERVAL: int(refresh[OPT_SLOW_INTERVAL]),
         OPT_PROTECTED_PORTS: list(
             user_input[SECTION_PORTS].get(OPT_PROTECTED_PORTS, [])
         ),
+        OPT_CLIENT_EVENTS: bool(clients[OPT_CLIENT_EVENTS]),
+        OPT_TRACK_ALL: bool(clients[OPT_TRACK_ALL]),
+        OPT_CONSIDER_HOME: int(clients[OPT_CONSIDER_HOME]),
     }

@@ -33,8 +33,8 @@ class HiSourceEntity(CoordinatorEntity[HiSourceCoordinator]):
             identifiers={(DOMAIN, identity.mac)},
             connections={(CONNECTION_NETWORK_MAC, identity.mac)},
             manufacturer=MANUFACTURER,
-            model=identity.hardware or "S21-5G",
-            name=identity.name or "HiSource switch",
+            model=identity.model,
+            name=identity.display_name,
             sw_version=identity.firmware,
         )
 

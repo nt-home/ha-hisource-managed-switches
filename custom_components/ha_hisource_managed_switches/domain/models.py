@@ -6,6 +6,8 @@ from dataclasses import dataclass, field
 
 # Link speed codes of the switch; shared by the speed sensors and the speed event.
 SPEEDS = {0: "automatic", 1: "10m", 2: "100m", 3: "1000m", 4: "2500m"}
+DEFAULT_MODEL = "S21-5G"
+MANUFACTURER_LABEL = "HiSource"
 
 
 @dataclass(frozen=True, slots=True)
@@ -21,6 +23,26 @@ class DeviceIdentity:
     netmask: str = ""
     gateway: str = ""
     dns: str = ""
+
+    @property
+    def model(self) -> str:
+        """Return the model label: the hardware string, else the product name."""
+        return self.hardware or DEFAULT_MODEL
+
+    @property
+    def _suffix(self) -> str:
+        """Return the last four characters of the serial (of the MAC without one)."""
+        return (self.serial or self.mac.replace(":", ""))[-4:]
+
+    @property
+    def title(self) -> str:
+        """Return the hub title, built like ha-linksys-velop: brand, model, suffix."""
+        return f"{MANUFACTURER_LABEL} {self.model} {self._suffix}"
+
+    @property
+    def display_name(self) -> str:
+        """Return the device name: the name set on the switch, else model and suffix."""
+        return self.name.strip() or f"{self.model} {self._suffix}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -107,12 +129,22 @@ class SystemSettings:
 
 
 @dataclass(frozen=True, slots=True)
+class ClientEntry:
+    """One MAC address the switch has learned, with the port it was seen on."""
+
+    mac: str
+    port: int
+
+
+@dataclass(frozen=True, slots=True)
 class Snapshot:
     """One consistent view of a switch, replaced atomically per refresh."""
 
     identity: DeviceIdentity
     ports: tuple[PortData, ...] = field(default_factory=tuple)
     system: SystemSettings = field(default_factory=SystemSettings)
+    # Learned MAC addresses; None until the switch has delivered the table once.
+    clients: tuple[ClientEntry, ...] | None = None
 
     def port(self, number: int) -> PortData | None:
         """Return the port with the given number, if present."""
@@ -142,6 +174,15 @@ class PortEvent:
     event_type: str
     previous: str
     new: str
+
+
+@dataclass(frozen=True, slots=True)
+class ClientEvent:
+    """A client that joined or left a port (``port`` is where it was seen)."""
+
+    event_type: str
+    mac: str
+    port: int
 
 
 @dataclass(frozen=True, slots=True)

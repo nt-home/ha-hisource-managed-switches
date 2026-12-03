@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-03
+
+### Added
+
+- Added the **Network clients** sensor, which counts the MAC addresses the switch has learned on its ports; it works whether the Clients options are on or off
+- Added the collapsible **Clients** section to the options flow (all off by default): Client join and leave events, Track all clients and Consider home (seconds, default 180), stored as `client_events`, `track_all_clients` and `consider_home`
+- Added the `client_joined` and `client_left` events on the new Network client activity event entity and on the `ha_hisource_managed_switches_event` bus event, with `client_mac`, `client_name` and `port`, debounced over two refreshes and silent on the first table, as in ha-linksys-velop
+- Added the `device_tracker` platform with one presence tracker per client, disabled by default and merged by MAC address with trackers of other integrations
+- Added `parse_clients`, the MAC address table scan (`freshdynamicmac.cgi`, `dynamicmacentry.xml`) in the adapter with paging, polling limits and a kept last table on failure, and `ClientTracker` in the domain layer
+- Added Activity card sentences for client events and section 4.1b of `docs/instructions/switch.interaction.instructions.md`
+- Added tests for the MAC table parser, the adapter scan, client events, the count sensor, trackers, option clean-up, naming and the Restart default, and MAC table support in the switch emulator
+
+### Changed
+
+- Titled the hub like ha-linksys-velop: `HiSource <model> <last 4 characters of the serial>` instead of the raw switch name; entries that still carry the old automatic title are renamed once, and a title the user chose is kept
+- Named the device after the name set on the switch, else `<model> <suffix>`
+- Enabled the Restart button by default, including entities that an earlier version registered as disabled by the integration
+- Widened the documented request budget of a refresh to 6 requests to include the MAC table scan
+- Extended `tools/live_readonly_check.py` to report the client count
+- Updated `README.md` and bumped the version to `1.1.0` in `manifest.json`, `pyproject.toml` and the `README.md` badge
+
+### Fixed
+
+- Waited for background reloads at the end of flow tests so their timers no longer outlive the test
+
 ## [1.0.0] - 2026-12-03
 
 ### Added
@@ -202,7 +227,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.6.0...v0.7.0

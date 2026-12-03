@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
-from .models import SPEEDS, PortEvent, Snapshot
+from .models import SPEEDS, ClientEntry, ClientEvent, PortEvent, Snapshot
+
+# A client change must hold for this many refreshes before it is reported, so a
+# MAC address that flaps in the table never produces a join and leave pair.
+CLIENT_DEBOUNCE = 2
 
 # Loop state code of the switch for "loop detected".
 LOOP = 2
@@ -55,3 +59,50 @@ def diff_snapshots(previous: Snapshot, current: Snapshot) -> list[PortEvent]:
     if old_fw and new_fw and old_fw != new_fw:
         events.append(PortEvent(0, "node_firmware_updated", old_fw, new_fw))
     return events
+
+
+class ClientTracker:
+    """Turn consecutive MAC tables into debounced join and leave events.
+
+    The first table is the baseline and fires nothing, so a restart never replays
+    every client as new. A client that moves to another port leaves the old port
+    and joins the new one, like a roaming client in ha-linksys-velop.
+    """
+
+    def __init__(self) -> None:
+        """Start without a baseline."""
+        self._confirmed: dict[str, int] | None = None
+        self._pending: dict[str, tuple[int | None, int]] = {}
+
+    def observe(self, clients: tuple[ClientEntry, ...] | None) -> list[ClientEvent]:
+        """Return the events confirmed by this table; ``None`` means unknown."""
+        if clients is None:
+            return []
+        seen = {client.mac: client.port for client in clients}
+        if self._confirmed is None:
+            self._confirmed = seen
+            return []
+        events: list[ClientEvent] = []
+        # A MAC that came and went again is not a pending change any more.
+        for mac in [m for m in self._pending if m not in seen]:
+            if mac not in self._confirmed:
+                del self._pending[mac]
+        for mac in sorted(self._confirmed.keys() | seen.keys()):
+            before, now = self._confirmed.get(mac), seen.get(mac)
+            if before == now:
+                self._pending.pop(mac, None)
+                continue
+            value, count = self._pending.get(mac, (None, 0))
+            count = count + 1 if count and value == now else 1
+            if count < CLIENT_DEBOUNCE:
+                self._pending[mac] = (now, count)
+                continue
+            self._pending.pop(mac, None)
+            if before is not None:
+                events.append(ClientEvent("client_left", mac, before))
+            if now is None:
+                del self._confirmed[mac]
+            else:
+                self._confirmed[mac] = now
+                events.append(ClientEvent("client_joined", mac, now))
+        return events

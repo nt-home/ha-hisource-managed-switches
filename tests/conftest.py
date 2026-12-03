@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_hisource_managed_switches.application.credentials import (
@@ -16,6 +17,7 @@ from custom_components.ha_hisource_managed_switches.const import (
     DOMAIN,
 )
 from custom_components.ha_hisource_managed_switches.domain.models import (
+    ClientEntry,
     ConnectionSettings,
     DeviceIdentity,
     PortCounters,
@@ -47,7 +49,10 @@ IDENTITY = DeviceIdentity(
 
 
 def make_snapshot(
-    *, link: tuple[int, ...] = (1, 1, 1, 0, 1), admin: tuple[int, ...] = (1, 1, 1, 0, 1)
+    *,
+    link: tuple[int, ...] = (1, 1, 1, 0, 1),
+    admin: tuple[int, ...] = (1, 1, 1, 0, 1),
+    clients: tuple[ClientEntry, ...] | None = None,
 ) -> Snapshot:
     """Return a five port snapshot like the reference unit."""
     speeds = (3, 3, 2, 1, 3)
@@ -63,7 +68,7 @@ def make_snapshot(
         )
         for i in range(5)
     )
-    return Snapshot(identity=IDENTITY, ports=ports)
+    return Snapshot(identity=IDENTITY, ports=ports, clients=clients)
 
 
 @pytest.fixture
@@ -82,13 +87,20 @@ def fake_port() -> MagicMock:
 
 
 @pytest.fixture
-def mock_adapter(fake_port: MagicMock) -> Generator[MagicMock]:
-    """Make every place that builds an adapter return the fake port."""
+async def mock_adapter(
+    hass: HomeAssistant, fake_port: MagicMock
+) -> AsyncGenerator[MagicMock]:
+    """Make every place that builds an adapter return the fake port.
+
+    Reloads started by a flow load platforms in the background; waiting for them
+    before the test ends keeps their timers from outliving the test.
+    """
     with (
         patch(f"{PKG}.application.onboarding.create_adapter", return_value=fake_port),
         patch(f"{PKG}.create_adapter", return_value=fake_port),
     ):
         yield fake_port
+        await hass.async_block_till_done()
 
 
 @pytest.fixture

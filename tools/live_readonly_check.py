@@ -89,6 +89,16 @@ async def main() -> int:
             identity[key] = "<redacted>"
         print("identity:", identity)
         print("system:", asdict(snapshot.system))
+        clients = snapshot.clients
+        print(
+            "clients:",
+            "unknown" if clients is None else len(clients),
+            "by port:",
+            None
+            if clients is None
+            else {n: sum(c.port == n for c in clients) for n in range(1, 9)},
+        )
+        print("hub title:", snapshot.identity.title.rsplit(" ", 1)[0], "<suffix>")
         for port_data in snapshot.ports:
             data = asdict(port_data)
             data.pop("counters")

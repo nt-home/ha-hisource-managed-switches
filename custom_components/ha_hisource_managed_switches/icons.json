@@ -124,6 +124,9 @@
       },
       "firmware": {
         "default": "mdi:tag-text-outline"
+      },
+      "clients_total": {
+        "default": "mdi:devices"
       }
     },
     "button": {
@@ -137,6 +140,9 @@
       },
       "device_event": {
         "default": "mdi:bell-ring"
+      },
+      "client_events": {
+        "default": "mdi:account-switch"
       }
     }
   },

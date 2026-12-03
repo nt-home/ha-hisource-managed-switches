@@ -38,6 +38,8 @@ PROTECTED_PATHS = (
     "/mibState.xml",
     "/port_setting.cgi",
     "/clear_mib_counter.cgi",
+    "/freshdynamicmac.cgi",
+    "/dynamicmacentry.xml",
     "/reboot.cgi",
     "/logout.cgi",
 )
@@ -80,6 +82,17 @@ class SwitchEmulator:
     mirror: list[int] = field(default_factory=lambda: [0, 0])
     cloud: int = 0
     dhcp: int = 0
+    # Learned MAC addresses: (mac without separators, port number).
+    macs: list[tuple[str, int]] = field(
+        default_factory=lambda: [
+            ("001234339a88", 3),
+            ("0050561a00ab", 5),
+            ("001300037f84", 2),
+        ]
+    )
+    # Number of entry polls that answer "still scanning" after a scan start.
+    scan_polls: int = 0
+    _scan_left: int = 0
     # Fault injection.
     delay: float = 0.0
     login_max: bool = False
@@ -181,6 +194,14 @@ class SwitchEmulator:
         }
         return f"<html><script>\n{bodies[path]}\n</script></html>"
 
+    def mac_table(self) -> str:
+        """Return dynamicmacentry.xml: ``result;rows;vid,mac,0x<bits>,age;...``."""
+        if self._scan_left > 0:
+            self._scan_left -= 1
+            return "1;0; ;"
+        rows = "".join(f"1,{mac},0x{1 << port:x},300;" for mac, port in self.macs)
+        return f"5;{len(self.macs)};{rows}"
+
     def port_status(self) -> str:
         """Return portCur.xml."""
         rows = (self.link, self.speed, self.duplex, self.flow)
@@ -278,6 +299,11 @@ class SwitchEmulator:
             return self.counters()
         if path == "/port_setting.cgi":
             return self._write(request)
+        if path == "/freshdynamicmac.cgi":
+            self._scan_left = self.scan_polls
+            return "1;0; ;"
+        if path == "/dynamicmacentry.xml":
+            return self.mac_table()
         if path == "/clear_mib_counter.cgi":
             return "0,0,0,0,0,;0,0,0,0,0,;0,0,0,0,0,;0,0,0,0,0,"
         if path == "/reboot.cgi":

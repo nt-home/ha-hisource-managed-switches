@@ -25,6 +25,7 @@ from .const import (
     DOMAIN,
     EVENT_BUS_NAME,
     MAX_BACKOFF_SECONDS,
+    OPT_CLIENT_EVENTS,
     OPT_PROTECTED_PORTS,
     OPT_SCAN_INTERVAL,
 )
@@ -37,7 +38,7 @@ from .domain.errors import (
     ParseError,
     ProtectedPortError,
 )
-from .domain.events import diff_snapshots
+from .domain.events import ClientTracker, diff_snapshots
 from .domain.models import Snapshot
 
 if TYPE_CHECKING:
@@ -46,6 +47,7 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import Context, HomeAssistant
 
+    from .domain.models import ClientEvent
     from .domain.ports import SwitchPort
 
 _LOGGER = logging.getLogger(__name__)
@@ -86,6 +88,8 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         self.last_refresh_seconds: float | None = None
         self.last_error_class: str | None = None
         self._listeners_events: list[EventListener] = []
+        # Client join and leave events are opt-in; the tracker only runs when on.
+        self._clients = ClientTracker()
         self._op_lock = asyncio.Lock()
         self._batch: _Batch | None = None
         self._rebooting = False
@@ -100,6 +104,11 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         """Return the ports that must never be disabled."""
         raw = self.config_entry.options.get(OPT_PROTECTED_PORTS, [])
         return frozenset(int(port) for port in raw)
+
+    @property
+    def client_events_enabled(self) -> bool:
+        """Return True when client join and leave events are switched on."""
+        return bool(self.config_entry.options.get(OPT_CLIENT_EVENTS, False))
 
     @property
     def connection_state(self) -> str:
@@ -152,6 +161,20 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             payload["device_name"] = device.name_by_user or device.name
         self.hass.bus.async_fire(EVENT_BUS_NAME, payload, context=context)
 
+    def _emit_client(self, event: ClientEvent) -> None:
+        """Report a client; the MAC address is the only name the switch knows."""
+        data = {
+            "port": event.port,
+            "client_mac": event.mac,
+            "client_name": event.mac,
+            "previous": "",
+            "new": event.event_type,
+            "timestamp": dt_util.utcnow().isoformat(),
+        }
+        for listener in list(self._listeners_events):
+            listener(event.port, event.event_type, data)
+        self._fire_bus_event(event.event_type, data)
+
     def _emit_device(self, event_type: str, context: Context | None = None) -> None:
         self._emit(0, event_type, "", event_type, context)
 
@@ -181,6 +204,9 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         self.last_refresh_seconds = time.monotonic() - started
         self._after_success()
         self._publish_events(snapshot)
+        if self.client_events_enabled:
+            for event in self._clients.observe(snapshot.clients):
+                self._emit_client(event)
         return snapshot
 
     def _mark_answered(self) -> None:
