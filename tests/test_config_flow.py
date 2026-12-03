@@ -18,6 +18,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_hisource_managed_switches.application.credentials import (
     async_decrypt_settings,
+    async_remove_key,
 )
 from custom_components.ha_hisource_managed_switches.config_flow import _port_value
 from custom_components.ha_hisource_managed_switches.const import DOMAIN
@@ -133,7 +134,7 @@ async def test_user_form_is_one_page_in_velop_order(hass: HomeAssistant) -> None
     keys = {str(key): key for key in schema.schema}
     assert keys["port"].default is probatio.UNDEFINED
     assert keys["ssl"].default() is True
-    assert keys["verify_ssl"].default() is False
+    assert keys["verify_ssl"].default() is True
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
@@ -765,3 +766,18 @@ async def test_reconfigure_accepts_url_and_rejects_bad(
     assert result["reason"] == "reconfigure_successful"
     settings = await async_decrypt_settings(hass, mock_entry.data)
     assert (settings.host, settings.ssl) == ("switch-b.example.org", True)
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_reauth_aborts_when_the_key_store_is_gone(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """A lost key store ends reauth with a clear reason instead of a form loop."""
+    mock_entry.add_to_hass(hass)
+    result = await mock_entry.start_reauth_flow(hass)
+    await async_remove_key(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"password": "new-pass"}
+    )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "secret_unavailable"

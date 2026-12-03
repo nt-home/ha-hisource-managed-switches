@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-03
+
+### Added
+
+- Added `async_maintain_keys` in `application/credentials.py`: it rotates a key older than 365 days and retires the previous key one day after a rotation once every entry decrypts with the newest key, all under the vault lock so entries that set up together rotate once
+- Added the acting Home Assistant user id (`user=`) and failure outcomes to the audit log for port changes, Restart, Reset counters and key rotation, and audit records for refused protected-port changes and for non-administrator attempts
+- Added the `HISOURCE_CYCLES` option to `tools/live_readonly_check.py` to repeat login, two reads and logout and prove that no session slot leaks
+- Added tests for cancelled port changes, key retention and retirement, concurrent rotation, audit user ids and failures, foreign redirects, a half-finished login, the request budget, reauthentication without a key store and the TLS 1.2 floor of the per-switch session
+
+### Changed
+
+- **Breaking:** Turned Verify SSL certificate on by default for new setups (`DEFAULT_VERIFY_SSL`); switches set up earlier keep the value they stored, and a self-signed certificate now needs the option turned off
+- Kept the previous encryption key in the key store for one day after a rotation, so a crash before Home Assistant saves the re-encrypted entries cannot leave stored secrets without their key
+- Treated a redirect as a missing login only when it points to the login page; any other redirect is now a connection error instead of a rejected password
+- Treated a switch that answers with an unreadable page as online, so it no longer raises `node_offline`
+- Skipped the System Config page read in the refresh that renews the identity page, so no refresh exceeds the documented request budget
+- Ended reauthentication with the `secret_unavailable` reason when the key store is missing, instead of showing an unknown error again and again
+- Updated `README.md` with installation, removal, supported devices, data updates, security, known limitations and troubleshooting, and bumped the version to `1.0.0` in `manifest.json`, `pyproject.toml` and the `README.md` badge
+- Updated `PRQ-TLS-02` and `PRQ-ONB-01` in `docs/requirements/product.requirements.instructions.md`, the setup text in `strings.json` and `translations/en.json`, and `quality_scale.yaml` to match the new default and the actual behaviour
+- Replaced the default switch address in `tools/live_readonly_check.py` and `tools/capture_readonly.py` with a required environment variable
+- Renamed the release workflow step to Publish the release, because the workflow publishes the latest release
+
+### Fixed
+
+- Fixed port switches that hung for every later change after the first caller of a batch was cancelled; the batch is now released and joined callers get a command error instead of a cancellation
+- Fixed a session slot that stayed in use on the switch when a login succeeded but the follow-up check failed; the client now logs out whenever it holds a session cookie
+- Fixed unhandled setup errors on every switch when one stored secret could not be decrypted during key rotation
+
 ## [0.8.0] - 2026-12-03
 
 ### Added
@@ -174,7 +202,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v0.8.0...v1.0.0
 [0.8.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/nt-home/ha-hisource-smart-switches/compare/v0.5.1...v0.6.0

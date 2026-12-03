@@ -99,12 +99,17 @@ class HiSourceAdapter:
 
     async def async_fetch(self) -> Snapshot:
         """Fetch configuration, status and counters sequentially."""
+        identity_at = self._identity_at
         identity = await self.async_get_identity()
+        identity_renewed = self._identity_at != identity_at
         config = parse_port_config(await self._client.request(PATH_PORT_SETTINGS))
         count = len(config.state)
         status = parse_port_status(await self._client.request(PATH_PORT_STATUS), count)
         counters = parse_counters(await self._client.request(PATH_COUNTERS), count)
-        await self._refresh_sections(count)
+        # The refresh that renewed the identity page skips the System Config
+        # pages, so no refresh exceeds the documented request budget.
+        if not identity_renewed or not self._sections_loaded:
+            await self._refresh_sections(count)
         return Snapshot(
             identity=identity,
             ports=build_ports(config, status, counters, self._sections),

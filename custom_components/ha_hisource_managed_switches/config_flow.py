@@ -67,6 +67,7 @@ from .domain.errors import (
     InvalidHostError,
     InvalidInputError,
     MaxSessionsError,
+    SecretUnavailableError,
     UnsupportedDeviceError,
 )
 from .domain.models import ConnectionSettings, DeviceIdentity
@@ -293,6 +294,9 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
                 identity = await async_probe_device(
                     self.hass, replace(current, password=user_input[CONF_PASSWORD])
                 )
+            except SecretUnavailableError:
+                # The key store is gone: no password can fix that.
+                return self.async_abort(reason="secret_unavailable")
             except DeviceError as exc:
                 errors["base"] = _error_key(exc)
             else:

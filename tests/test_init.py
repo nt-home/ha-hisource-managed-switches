@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
-from unittest.mock import MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
@@ -30,6 +30,7 @@ from custom_components.ha_hisource_managed_switches.domain.errors import (
     CertificateError,
     InvalidAuthError,
     MaxSessionsError,
+    SecretUnavailableError,
 )
 from tests.conftest import IDENTITY, MAC, SETTINGS
 
@@ -118,8 +119,9 @@ async def test_rotation_due_rotates_key(
     await _setup(hass, mock_entry)
     assert mock_entry.state is ConfigEntryState.LOADED
     data = hass_storage[STORAGE_KEY]["data"]
-    assert len(data["keys"]) == 1
-    assert data["keys"] != before_keys
+    assert len(data["keys"]) == 2
+    assert data["keys"][1] == before_keys[0]
+    assert data["keys"][0] != before_keys[0]
     assert mock_entry.data["password"] != before_pw
     settings = await async_decrypt_settings(hass, mock_entry.data)
     assert settings.password == SETTINGS.password
@@ -243,3 +245,20 @@ async def test_integration_disabled_diagnostics_are_enabled_on_setup(
         registry.async_get(user_disabled.entity_id).disabled_by  # type: ignore[union-attr]
         is er.RegistryEntryDisabler.USER
     )
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_unreadable_secret_does_not_block_key_maintenance_of_others(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A rotation that hits a damaged secret is audited and setup carries on."""
+    caplog.set_level("INFO", logger="custom_components.ha_hisource_managed_switches")
+    with patch(
+        "custom_components.ha_hisource_managed_switches.async_maintain_keys",
+        AsyncMock(side_effect=SecretUnavailableError),
+    ):
+        await _setup(hass, mock_entry)
+    assert mock_entry.state is ConfigEntryState.LOADED
+    assert "audit event=key_rotation outcome=failure" in caplog.text

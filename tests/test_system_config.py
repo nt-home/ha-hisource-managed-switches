@@ -335,7 +335,8 @@ async def test_sections_refresh_after_max_age(
     monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: later))
     emulator.requests.clear()
     first = await adapter.async_fetch()
-    assert len(_section_calls(emulator)) == 1
+    # The refresh that renewed the identity page reads no System Config page.
+    assert len(_section_calls(emulator)) == 0
     for _ in range(len(SECTION_PAGES)):
         snapshot = await adapter.async_fetch()
     assert len(_section_calls(emulator)) == len(SECTION_PAGES)
@@ -592,7 +593,7 @@ async def test_diagnostics_lists_flags_only(
 
 @pytest.mark.usefixtures("socket_enabled")
 @pytest.mark.parametrize(
-    ("elapsed", "reads"), [(299, 0), (301, 1)], ids=["fresh", "expired"]
+    ("elapsed", "reads"), [(299, 0), (301, 0)], ids=["fresh", "expired"]
 )
 async def test_slow_interval_sets_the_age_of_slow_pages(
     rig: Rig, monkeypatch: pytest.MonkeyPatch, elapsed: int, reads: int
@@ -606,4 +607,26 @@ async def test_slow_interval_sets_the_age_of_slow_pages(
     emulator.requests.clear()
     await adapter.async_fetch()
     assert len(_section_calls(emulator)) == reads
-    assert emulator.paths().count(mod.PATH_SYSTEM_INFO) == reads
+    assert emulator.paths().count(mod.PATH_SYSTEM_INFO) == elapsed // 300
+    if elapsed > 300:
+        # The following refresh picks up the first expired page.
+        await adapter.async_fetch()
+        assert len(_section_calls(emulator)) == 1
+
+
+@pytest.mark.usefixtures("socket_enabled")
+async def test_no_refresh_exceeds_the_request_budget(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Steady-state refreshes use at most the identity page or one System Config
+    page plus the three core requests, even when everything ages out together.
+    """
+    adapter, emulator = rig
+    await adapter.async_fetch()
+    clock = time.monotonic()
+    monkeypatch.setattr(mod, "time", SimpleNamespace(monotonic=lambda: clock))
+    for _ in range(3 * len(SECTION_PAGES)):
+        clock += mod.SECTION_MAX_AGE_SECONDS + 1
+        emulator.requests.clear()
+        await adapter.async_fetch()
+        assert len(emulator.requests) <= 4

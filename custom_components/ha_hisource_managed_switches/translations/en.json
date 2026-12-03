@@ -18,7 +18,7 @@
           "username": "Login user name, at most 16 characters.",
           "password": "Login password, at most 16 characters.",
           "ssl": "Connect over HTTPS. On by default; switch it off if the switch or your proxy listens on plain HTTP (the S21-5G itself only serves HTTP).",
-          "verify_ssl": "Check the certificate of the HTTPS endpoint. Off by default so a self-signed certificate works; turn it on when a proxy with a valid certificate is in front of the switch. Turning it off raises a repair issue. Only used with Use SSL."
+          "verify_ssl": "Check the certificate of the HTTPS endpoint. On by default; turn it off only for a self-signed certificate, which raises a repair issue. Only used with Use SSL."
         }
       },
       "reauth_confirm": {

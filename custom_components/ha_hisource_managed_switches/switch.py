@@ -58,7 +58,9 @@ class PortEnabledSwitch(HiSourceEntity, SwitchEntity):
         await self.async_require_admin()
         assert self._port is not None  # noqa: S101
         try:
-            await self.coordinator.async_set_port_enabled(self._port, enabled=enabled)
+            await self.coordinator.async_set_port_enabled(
+                self._port, enabled=enabled, user_id=self._user_id
+            )
         except ProtectedPortError as exc:
             raise ServiceValidationError(
                 translation_domain=DOMAIN,

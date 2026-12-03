@@ -444,3 +444,36 @@ async def test_http_error_status_is_a_connection_problem(status: int) -> None:
     finally:
         await session.close()
         await server.close()
+
+
+async def test_foreign_redirect_is_a_connection_problem(make_client: Factory) -> None:
+    """A redirect that is not the login page never reads as bad credentials."""
+    client, emu = await make_client()
+    await client.request("/portCur.xml")
+    emu.redirect_paths = {"/mibState.xml"}
+    emu.redirect_target = "https://elsewhere.example/"
+    with pytest.raises(CannotConnectError, match="HTTP 302"):
+        await client.request("/mibState.xml")
+    assert len(emu.calls("/mibState.xml")) == 1
+
+
+async def test_close_logs_out_after_a_half_finished_login(
+    make_client: Factory,
+) -> None:
+    """A login whose follow-up check failed still releases its session slot."""
+    client, emu = await make_client()
+    real = client._fetch  # noqa: SLF001
+
+    async def flaky(path: str, params: object = None, data: object = None) -> str:
+        if path == mod.PATH_PROTECTED and data is None:
+            raise CannotConnectError
+        return await real(path, params, data)  # type: ignore[arg-type]
+
+    client._fetch = flaky  # type: ignore[method-assign]  # noqa: SLF001
+    with pytest.raises(CannotConnectError):
+        await client.request("/portCur.xml")
+    assert len(emu.sessions) == 1
+    client._fetch = real  # type: ignore[method-assign]  # noqa: SLF001
+    await client.close()
+    assert len(emu.calls("/logout.cgi")) == 1
+    assert emu.sessions == set()

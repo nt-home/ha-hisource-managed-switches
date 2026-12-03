@@ -6,6 +6,7 @@ from homeassistant.exceptions import Unauthorized
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
+from .application.audit import audit
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import HiSourceCoordinator
 from .domain.models import PortData
@@ -51,11 +52,17 @@ class HiSourceEntity(CoordinatorEntity[HiSourceCoordinator]):
             return False
         return super().available
 
+    @property
+    def _user_id(self) -> str | None:
+        """Return the id of the user behind the current call, if any."""
+        return self._context.user_id if self._context else None
+
     async def async_require_admin(self) -> None:
         """Allow only administrators (or internal callers) to change the switch."""
-        user_id = self._context.user_id if self._context else None
+        user_id = self._user_id
         if user_id is None:
             return
         user = await self.hass.auth.async_get_user(user_id)
         if user is None or not user.is_admin:
+            audit("access", "denied", self.coordinator.config_entry.entry_id, user_id)
             raise Unauthorized(context=self._context, entity_id=self.entity_id)
