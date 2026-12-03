@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Moved the Device section (area) to the top of the options page
+
 ## [1.1.0] - 2026-12-03
 
 ### Added
