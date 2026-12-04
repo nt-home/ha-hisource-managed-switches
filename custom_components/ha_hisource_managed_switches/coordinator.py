@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 from homeassistant.util import dt as dt_util
@@ -98,11 +98,13 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         self._op_lock = asyncio.Lock()
         self._batch: _Batch | None = None
         self._rebooting = False
-        # A restart is confirmed by an outage or by counters that start over; it
+        # A reboot is confirmed by an outage or by counters that start over; it
         # fails when neither shows within REBOOT_CONFIRM_SECONDS.
         self._reboot_deadline = 0.0
         self._reboot_outage = False
         self._reboot_baseline = 0
+        # Callers of the reboot action that wait for the verdict.
+        self._reboot_waiters: list[asyncio.Future[str]] = []
         # Physical state of the switch: it counts as offline only after repeated
         # connection failures; any answer (even a refusal) proves it is online.
         self._unreachable = False
@@ -239,9 +241,9 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         self._offline_announced = False
 
     def _reboot_verdict(self, snapshot: Snapshot) -> str | None:
-        """Return ``confirmed``, ``failed`` or ``None`` while a restart is pending.
+        """Return ``confirmed``, ``failed`` or ``None`` while a reboot is pending.
 
-        Proof of a restart is an outage seen after the command, or traffic counters
+        Proof of a reboot is an outage seen after the command, or traffic counters
         that are lower than before it (they start over when the switch boots).
         """
         if not self._rebooting:
@@ -252,6 +254,10 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
 
     def _after_success(self, snapshot: Snapshot) -> None:
         verdict = self._reboot_verdict(snapshot)
+        if verdict is not None:
+            for waiter in self._reboot_waiters:
+                if not waiter.done():
+                    waiter.set_result(verdict)
         if verdict == "confirmed":
             self._emit_device("node_rebooted")
             self._unreachable = False
@@ -389,8 +395,15 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         self._emit_device("counters_reset")
         await self.async_request_refresh()
 
-    async def async_reboot(self, user_id: str | None = None) -> None:
-        """Reboot the switch once and mark the entities unavailable."""
+    async def async_reboot(
+        self, user_id: str | None = None, *, wait_timeout: float | None = None
+    ) -> None:
+        """Reboot the switch once and mark the entities unavailable.
+
+        With ``wait_timeout`` the call returns only once the reboot is confirmed
+        (the switch answers again) and raises when it is not within that time or
+        when no sign of the reboot is seen.
+        """
         entry_id = self.config_entry.entry_id
         if self._rebooting:
             audit("reboot", "denied", entry_id, user_id)
@@ -403,6 +416,10 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             audit("reboot", "failure", entry_id, user_id)
             raise
         audit("reboot", "success", entry_id, user_id)
+        waiter: asyncio.Future[str] | None = None
+        if wait_timeout is not None:
+            waiter = self.hass.loop.create_future()
+            self._reboot_waiters.append(waiter)
         self._emit_device("node_reboot_requested")
         self._rebooting = True
         self._reboot_outage = False
@@ -411,10 +428,31 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         self.last_update_success = False
         self.async_update_listeners()
         self.update_interval = timedelta(seconds=BACKOFF_BASE_SECONDS)
+        if waiter is not None and wait_timeout is not None:
+            await self._async_wait_reboot(waiter, wait_timeout)
+
+    async def _async_wait_reboot(
+        self, waiter: asyncio.Future[str], limit: float
+    ) -> None:
+        """Wait for the reboot verdict; raise when it fails or takes too long."""
+        try:
+            verdict = await asyncio.wait_for(waiter, limit)
+        except TimeoutError as exc:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN,
+                translation_key="reboot_wait_timeout",
+                translation_placeholders={"seconds": str(int(limit))},
+            ) from exc
+        finally:
+            self._reboot_waiters.remove(waiter)
+        if verdict != "confirmed":
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="reboot_not_confirmed"
+            )
 
 
 def _counter_total(snapshot: Snapshot) -> int:
-    """Return the sum of all traffic counters, which only a restart makes drop."""
+    """Return the sum of all traffic counters, which only a reboot makes drop."""
     return sum(
         c.tx_bytes + c.rx_bytes + c.tx_packets + c.rx_packets
         for c in (port.counters for port in snapshot.ports)

@@ -62,19 +62,19 @@ async def test_no_configuration_card(
     """The maintenance buttons live in Controls, so there is no Configuration card."""
     assert set(names) == {"controls", "sensors", "diagnostic"}
     controls = [n for n, _ in names["controls"]]
-    assert "Restart" in controls
-    assert "Reset counters" in controls
+    assert "Reboot" in controls
+    assert "Purge counters" in controls
 
 
 async def test_controls_list_ports_before_device_actions(
     names: dict[str, list[tuple[str, str | None]]],
 ) -> None:
-    """Port switches first, then Reset counters; the critical Restart is last."""
+    """Port switches first, then Purge counters; the critical Reboot is last."""
     controls = [n for n, _ in names["controls"]]
     assert controls == [
         *(f"Port {n} enabled" for n in range(1, 6)),
-        "Reset counters",
-        "Restart",
+        "Purge counters",
+        "Reboot",
     ]
 
 

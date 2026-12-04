@@ -64,7 +64,7 @@ def diff_snapshots(previous: Snapshot, current: Snapshot) -> list[PortEvent]:
 class ClientTracker:
     """Turn consecutive MAC tables into debounced join and leave events.
 
-    The first table is the baseline and fires nothing, so a restart never replays
+    The first table is the baseline and fires nothing, so a reboot never replays
     every client as new. A client that moves to another port leaves the old port
     and joins the new one, like a roaming client in ha-linksys-velop.
     """

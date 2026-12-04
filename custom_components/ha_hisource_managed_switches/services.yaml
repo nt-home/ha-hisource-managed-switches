@@ -1,2 +1,25 @@
+reboot_node:
+  fields:
+    device_id:
+      required: true
+      selector:
+        device:
+          multiple: true
+          integration: ha_hisource_managed_switches
+    wait_for_online:
+      required: false
+      default: false
+      selector:
+        boolean:
+    timeout:
+      required: false
+      default: 300
+      selector:
+        number:
+          min: 30
+          max: 1800
+          step: 10
+          unit_of_measurement: s
+          mode: box
 refresh_now:
 rotate_secret_key:

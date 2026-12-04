@@ -52,4 +52,4 @@ class ProtectedPortError(DeviceError):
 
 
 class RebootPendingError(DeviceError):
-    """A restart is already under way, so another one is refused."""
+    """A reboot is already under way, so another one is refused."""

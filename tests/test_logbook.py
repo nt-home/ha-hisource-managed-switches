@@ -153,13 +153,13 @@ async def test_bus_event_without_device_registry_entry(
             "Lab port 2 link is up",
         ),
         ({"type": "port_disabled", "port": 3}, "HiSource switch port 3 was disabled"),
-        ({"type": "node_rebooted", "port": 0}, "HiSource switch restarted"),
+        ({"type": "node_rebooted", "port": 0}, "HiSource switch rebooted"),
         ({"type": "authentication_failed"}, "HiSource switch sign-in failed"),
         ({"type": "node_online", "port": 0}, "HiSource switch came back online"),
         ({"type": "node_offline", "port": 0}, "HiSource switch went offline"),
         (
             {"type": "node_reboot_requested", "port": 0},
-            "HiSource switch restart requested",
+            "HiSource switch reboot requested",
         ),
         (
             {"type": "node_firmware_updated", "port": 0, "new": "V2.0.2"},

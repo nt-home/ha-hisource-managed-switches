@@ -23,7 +23,7 @@ The product aligns with three goals: safe local control without any cloud depend
 
 ### Product Vision
 
-Home Assistant users manage every HiSource switch from one place, with the same secure, simple setup they expect from any Marketplace integration, and automate ports and restarts without touching the switch's web page. The administrator gains control and visibility without cloud accounts, and the open-source project gains a maintainable, tested reference for managing web-only switches.
+Home Assistant users manage every HiSource switch from one place, with the same secure, simple setup they expect from any Marketplace integration, and automate ports and reboots without touching the switch's web page. The administrator gains control and visibility without cloud accounts, and the open-source project gains a maintainable, tested reference for managing web-only switches.
 
 ### Product Strategy Alignment
 
@@ -40,7 +40,7 @@ The strategy is inferred from the repository files and the companion documents.
 
 ### Product Value Proposition
 
-For a Home Administrator who owns a HiSource S21-5G, this integration turns a web-only switch into a first-class Home Assistant device in under five minutes, with encrypted credentials, optional TLS with an explicit certificate-verification choice, and events that automations can use. Pains removed: logging in to a browser page, no history of link changes, no way to automate a port or restart. Gains created: area-assigned device, per-port controls and sensors, and automation triggers.
+For a Home Administrator who owns a HiSource S21-5G, this integration turns a web-only switch into a first-class Home Assistant device in under five minutes, with encrypted credentials, optional TLS with an explicit certificate-verification choice, and events that automations can use. Pains removed: logging in to a browser page, no history of link changes, no way to automate a port or reboot. Gains created: area-assigned device, per-port controls and sensors, and automation triggers.
 
 | Alternative                            | Strength                           | Gap for this device                                                                |
 | -------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------- |
@@ -91,7 +91,7 @@ Every objective below is S.M.A.R.T.: specific, measurable against a stated metri
 | UO-2 | I place the switch in the right room         | Area chosen from a dropdown in the same flow; device appears in that area                           | 1.0.0      | Home Administrator |
 | UO-3 | I trust my password is safe                  | Password, address and port never appear in readable form in stored files, logs or diagnostics       | 0.1.0      | Home Administrator |
 | UO-4 | I turn a port off or on from Home Assistant  | Port state change confirmed in the entity within 5 seconds                                          | 1.0.0      | Home Administrator |
-| UO-5 | I automate a restart or a port action        | Event entities and button actions selectable in the automation editor                               | 1.0.0      | Automation Author  |
+| UO-5 | I automate a reboot or a port action        | Event entities and button actions selectable in the automation editor                               | 1.0.0      | Automation Author  |
 | UO-6 | I see when a cable or device goes up or down | Link state visible in the entity within one refresh interval                                        | 1.0.0      | Household Member   |
 | UO-7 | I change the address or password later       | Reconfigure and reauthentication complete without removing the device                               | 1.0.0      | Home Administrator |
 
@@ -105,7 +105,7 @@ Key insights that shaped the requirements: the device serialises requests and li
 
 | Segment                          | Definition                                                              | Size    | Needs                                         | Priority | Rationale                                                                                       |
 | -------------------------------- | ----------------------------------------------------------------------- | ------- | --------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------- |
-| Home-lab enthusiasts (beachhead) | Home Assistant users who run their own network gear and automate it     | Unknown | Port control, link status, restart automation | 1        | Highest need and tolerance for early releases                                                   |
+| Home-lab enthusiasts (beachhead) | Home Assistant users who run their own network gear and automate it     | Unknown | Port control, link status, reboot automation | 1        | Highest need and tolerance for early releases                                                   |
 | Smart-home households            | Home Assistant users with a switch behind the media or office equipment | Unknown | Visibility of link state, simple on and off   | 2        | Benefit from the area-assigned device                                                           |
 | Small offices                    | Up to about ten users with a few switches                               | Unknown | Reliability, security, audit trail            | 3        | Higher security expectations; may fall outside the household exemption (see Regulatory section) |
 | Integration contributors         | Developers who read or extend the code                                  | Unknown | Clear layers, tests, documentation            | 2        | Sustain the project                                                                             |
@@ -118,7 +118,7 @@ All personas are proto-personas: they are hypotheses from the discovery notes an
 
 **Home Administrator (primary).** Age 30 to 55, technical, owns the Home Assistant instance and the network. Behaviour: installs from the Marketplace, edits dashboards, reads logs when something fails. Motivation: one place for every device; no cloud. Goals: add a switch, assign an area, disable an unused port. Pain points: the switch web page logs people out, only one or a few sessions are allowed, no history. Proficiency: high. Accessibility: may use keyboard-only navigation or high-contrast themes. Quote: "I want the switch in Home Assistant without a cloud account."
 
-**Automation Author (secondary).** Same person or a power user who writes automations. Motivation: react to link changes, restart equipment, protect against loops. Goals: trigger on an event entity, call a restart or a counter reset, set conditions on availability. Pain points: events and actions missing, risk of cutting off the uplink. Proficiency: high. Quote: "When a port flaps three times, I want to restart the switch automatically."
+**Automation Author (secondary).** Same person or a power user who writes automations. Motivation: react to link changes, reboot equipment, protect against loops. Goals: trigger on an event entity, call a reboot or a counter reset, set conditions on availability. Pain points: events and actions missing, risk of cutting off the uplink. Proficiency: high. Quote: "When a port flaps three times, I want to reboot the switch automatically."
 
 **Household Member (secondary).** Age 12 to 80, uses dashboards, never configures. Goals: see whether the office port is up, toggle a port when allowed. Pain points: confusing names, unclear unavailable states. Proficiency: low. Accessibility: needs readable labels and screen-reader support through the platform's interface. Quote: "Is the TV cabinet connected?"
 
@@ -344,10 +344,10 @@ Delivers the entities, all created from one shared snapshot. Per port: connectiv
 - PRQ-ENT-02: Unique identifiers follow `<mac>_port<N>_<key>`; names follow the 2026.11 naming rule that a device or entity is named once and context is added by the platform (E1).
 - PRQ-ENT-03: Traffic counters are 64-bit integers with a total-increasing state class.
 - PRQ-ENT-04: Entities are generated from the detected port count and detected features, not from a model name.
-- PRQ-ENT-05: The device page sorts the entities of each card by name, so names start with a group word that sets the group and priority order, as in the ha-linksys-velop integration: Connection, Device (firmware, hardware, serial number), Feature (switch wide settings), Network (addresses), then Port N (link, traffic, settings). The restart and reset-counter buttons have no entity category and share the Controls card with the port switches, which list the ports first, then Reset counters, then Restart, so the critical action is always last; there is no Configuration card. Connection and Availability are sensors with no entity category, so they appear on the Sensors card, not in Diagnostic.
+- PRQ-ENT-05: The device page sorts the entities of each card by name, so names start with a group word that sets the group and priority order, as in the ha-linksys-velop integration: Connection, Device (firmware, hardware, serial number), Feature (switch wide settings), Network (addresses), then Port N (link, traffic, settings). The reboot and purge-counters buttons have no entity category and share the Controls card with the port switches, which list the ports first, then Purge counters, then Reboot, so the critical action is always last; there is no Configuration card. Connection and Availability are sensors with no entity category, so they appear on the Sensors card, not in Diagnostic.
 - PRQ-ENT-06: Every port and device event is also fired on the bus as `ha_hisource_managed_switches_event` with the device id and described by a logbook platform, so the Activity card lists them as short sentences (as ha-linksys-velop does for its mesh events).
 - PRQ-ENT-07: The Connection sensor is the network state (`connected` while Home Assistant reads data, otherwise `disconnected`). The Availability sensor is the physical state (`online`, or `offline` only after three consecutive refreshes in which the switch gave no answer); a switch that answers with a refusal (certificate, session limit, rejected login) is disconnected but online. Both stay available so failures remain visible. Following ha-linksys-velop, Availability uses the states `online` and `offline`.
-- PRQ-ENT-08: The Device online since diagnostic is a timestamp sensor (as in ha-linksys-velop, whose frontend shows a relative time) with the attribute `online_for`, the elapsed time in years, months, weeks, days, hours and minutes (a year is 365 days and a month 30 days). The switch reports no uptime, so the time is the moment Home Assistant first saw it online after setup, an outage of the Availability sensor or a restart.
+- PRQ-ENT-08: The Device online since diagnostic is a timestamp sensor (as in ha-linksys-velop, whose frontend shows a relative time) with the attribute `online_for`, the elapsed time in years, months, weeks, days, hours and minutes (a year is 365 days and a month 30 days). The switch reports no uptime, so the time is the moment Home Assistant first saw it online after setup, an outage of the Availability sensor or a reboot.
 - PRQ-ENT-09: The Network MAC address and Feature jumbo frame MTU diagnostics are enabled by default; entries that were registered disabled by the integration are enabled on setup, entities the user disabled stay disabled.
 - PRQ-ENT-10: Entities that do the same job as an entity of ha-linksys-velop use the same icon in `icons.json`: Availability (`mdi:power-plug-off`, `mdi:power-plug` while online), Connection (`mdi:router-wireless`), cloud connection (`mdi:web`, as Internet), IP address (`mdi:ip-network`), firmware (`mdi:tag-text-outline`), Device online since (`mdi:clock-start`) and the device event entity (`mdi:bell-ring`).
 
@@ -380,16 +380,17 @@ For `Automation Authors` who `need to cut or restore a port`, the `port switch e
 
 Delivers Reboot and Clear counters buttons. Requirements:
 
-- PRQ-MNT-01: The Restart (reboot) button is disabled by default, requires administrator rights and is never retried.
+- PRQ-MNT-01: The Reboot button is enabled by default, requires administrator rights and is never retried.
 - PRQ-MNT-02: After a reboot the coordinator marks entities unavailable, waits and logs in again without treating the outage as an authentication failure.
-- PRQ-MNT-03: Clear counters (the Reset counters button) is enabled by default because it only zeroes traffic counters; it is administrator-only, is not retried, and the integration does not assume counters are zero after the call. An entry that an earlier version registered as disabled is enabled on setup, one the user disabled stays disabled.
+- PRQ-MNT-03: Clear counters (the Purge counters button, named so that it sorts before Reboot) is enabled by default because it only zeroes traffic counters; it is administrator-only, is not retried, and the integration does not assume counters are zero after the call. An entry that an earlier version registered as disabled is enabled on setup, one the user disabled stays disabled.
 - PRQ-MNT-04: No action accepts a raw path or free text for the switch.
+- PRQ-MNT-05: The administrator-only action `reboot_node` ("Reboot node") mirrors the action of the same name in ha-linksys-velop: the field `device_id` (one or more switches chosen with the device selector), `wait_for_online` (default off) and `timeout` (30 to 1800 seconds, default 300, used only with `wait_for_online`). It reboots every selected switch at once and uses the same command, guards and events as the Reboot button. Without `wait_for_online` it returns when the switch accepts the command; with it, the action finishes only once the switch is confirmed back and fails with a translated error when the switch is not back in time (`reboot_wait_timeout`) or showed no sign of a reboot (`reboot_not_confirmed`). A device that is not a loaded switch rejects the whole call (`unknown_node`) before any switch reboots.
 
-> Assumption A16: A restart can be triggered from Home Assistant only while the switch is reachable. A scheduled or condition-based restart (for example repeated link flaps) works; a restart triggered by the switch being unreachable cannot, and would need a smart plug outside this product.
+> Assumption A16: A reboot can be triggered from Home Assistant only while the switch is reachable. A scheduled or condition-based reboot (for example repeated link flaps) works; a reboot triggered by the switch being unreachable cannot, and would need a smart plug outside this product.
 
 ###### Business Outcome Hypothesis
 
-For `Home Administrators` who `restart a switch to clear a fault`, the `Reboot and Clear counters actions` will `replace a browser visit with a safe automation step` unlike `power-cycling by hand`, our approach `adds guards, rights and recovery handling`. Leading indicator: reboot recovery scenario in the simulated device; target entities available again within 2 refresh intervals after the device returns.
+For `Home Administrators` who `reboot a switch to clear a fault`, the `Reboot, Reboot node and Clear counters actions` will `replace a browser visit with a safe automation step` unlike `power-cycling by hand`, our approach `adds guards, rights and recovery handling`. Leading indicator: reboot recovery scenario in the simulated device; target entities available again within 2 refresh intervals after the device returns.
 
 ##### Automation Events
 
@@ -624,7 +625,7 @@ The items below affect multiple Epics or the whole product; Epic-specific limits
 - All user-facing text comes from translation keys; names follow the 2026.11 naming rule (E1).
 - Forms ask only for needed fields (the certificate toggle appears only when SSL is on), consistent with the 2026.11 form guidance (E1).
 - Brand assets are supplied in the repository for the Marketplace (E5).
-- The disruptive action (Restart) is disabled by default and clearly labelled; Reset counters is enabled by default because it does not interrupt the switch.
+- The disruptive action (Reboot) is administrator only, audit logged and clearly labelled; Purge counters does not interrupt the switch.
 
 ### Regulatory and Compliance Requirements
 

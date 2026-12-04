@@ -12,7 +12,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
-from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -445,10 +445,10 @@ def _after_reboot_counters(fake_port: MagicMock) -> None:
     fake_port.async_fetch.return_value = replace(base, ports=ports)
 
 
-async def test_reboot_confirmed_by_restarted_counters(
+async def test_reboot_confirmed_by_rebooted_counters(
     coordinator: HiSourceCoordinator, fake_port: MagicMock, events: Events
 ) -> None:
-    """Counters that start over prove a restart even when no outage was seen."""
+    """Counters that start over prove a reboot even when no outage was seen."""
     await coordinator.async_reboot()
     _after_reboot_counters(fake_port)
     await coordinator.async_refresh()
@@ -461,7 +461,7 @@ async def test_reboot_confirmed_by_restarted_counters(
 async def test_reboot_without_proof_stays_pending_then_fails(
     coordinator: HiSourceCoordinator, events: Events
 ) -> None:
-    """No outage and no counter reset: wait, then report the restart as failed."""
+    """No outage and no counter reset: wait, then report the reboot as failed."""
     await coordinator.async_reboot()
     await coordinator.async_refresh()
     assert _kinds(events) == [(0, "node_reboot_requested")]
@@ -480,7 +480,7 @@ async def test_reboot_without_proof_stays_pending_then_fails(
 async def test_second_reboot_refused_while_one_is_pending(
     coordinator: HiSourceCoordinator, fake_port: MagicMock
 ) -> None:
-    """A second press during a restart is refused instead of rebooting again."""
+    """A second press during a reboot is refused instead of rebooting again."""
     await coordinator.async_reboot()
     with pytest.raises(RebootPendingError):
         await coordinator.async_reboot()
@@ -686,3 +686,47 @@ async def test_unusable_page_does_not_mark_the_switch_offline(
     assert coordinator.consecutive_failures == 4
     assert coordinator.availability_state == "online"
     assert (0, "node_offline") not in _kinds(events)
+
+
+async def _until_waiting(coordinator: Any) -> None:
+    """Let the reboot call reach its wait."""
+    for _ in range(100):
+        if coordinator._reboot_waiters:  # noqa: SLF001
+            return
+        await asyncio.sleep(0)
+    raise AssertionError("the reboot call never started waiting")
+
+
+async def test_waiting_reboot_returns_once_the_switch_is_back(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """With a wait the call returns after the reboot is confirmed."""
+    task = asyncio.create_task(coordinator.async_reboot(wait_timeout=30))
+    await _until_waiting(coordinator)
+    assert not task.done()
+    _after_reboot_counters(fake_port)
+    await coordinator.async_refresh()
+    await task
+    assert coordinator._reboot_waiters == []  # noqa: SLF001
+
+
+async def test_waiting_reboot_fails_when_not_confirmed(
+    coordinator: HiSourceCoordinator,
+) -> None:
+    """No sign of a reboot ends the wait with a translated error."""
+    task = asyncio.create_task(coordinator.async_reboot(wait_timeout=30))
+    await _until_waiting(coordinator)
+    coordinator._reboot_deadline = 0.0  # noqa: SLF001
+    await coordinator.async_refresh()
+    with pytest.raises(HomeAssistantError) as err:
+        await task
+    assert err.value.translation_key == "reboot_not_confirmed"
+
+
+async def test_waiting_reboot_times_out(coordinator: HiSourceCoordinator) -> None:
+    """A switch that stays away fails the wait after the timeout."""
+    with pytest.raises(HomeAssistantError) as err:
+        await coordinator.async_reboot(wait_timeout=0.01)
+    assert err.value.translation_key == "reboot_wait_timeout"
+    assert err.value.translation_placeholders == {"seconds": "0"}
+    assert coordinator._reboot_waiters == []  # noqa: SLF001

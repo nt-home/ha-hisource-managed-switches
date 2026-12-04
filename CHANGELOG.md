@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-04
+
+### Added
+
+- Added the administrator-only `reboot_node` action (`ha_hisource_managed_switches.reboot_node`), which mirrors `ha_linksys_velop.reboot_node`: the fields `device_id` (one or more switches), `wait_for_online` (default off) and `timeout` (30 to 1800 seconds, default 300)
+- Added a wait for the reboot verdict to the coordinator, so the action finishes only once the switch is confirmed back and fails with `reboot_wait_timeout` or `reboot_not_confirmed` otherwise
+- Added the `unknown_node` error, which rejects the whole `reboot_node` call before any switch reboots when a selected device is not a loaded HiSource switch
+- Added the `mdi:restart` icon for the action and the action texts in `strings.json`, `translations/en.json` and `services.yaml`
+- Added tests for the action (administrator only, device resolution, several devices, range checks, error mapping and the wait) and for the coordinator wait
+
+### Changed
+
+- Changed every user-visible Restart to Reboot, as in ha-linksys-velop: the button name, the event labels (`Switch rebooted`, `Switch reboot requested`, `Switch reboot not confirmed`), the Activity card sentences and the error message
+- Changed the Reset counters button to Purge counters, so that it still sorts before Reboot and the critical action stays last in Controls; entity IDs of existing installations do not change
+- Changed `README.md`, the product requirements and the switch interaction instructions for the Reboot name, the `reboot_node` action (PRQ-MNT-05) and the Purge counters name, and corrected the Reboot default to enabled
+- Changed the version to 1.4.0 in `manifest.json` and `pyproject.toml`
+
 ## [1.3.0] - 2026-12-04
 
 ### Added
@@ -286,7 +303,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.3.0...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.1.1...v1.2.0

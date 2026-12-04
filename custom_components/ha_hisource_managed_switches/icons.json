@@ -155,6 +155,9 @@
     },
     "rotate_secret_key": {
       "service": "mdi:key-change"
+    },
+    "reboot_node": {
+      "service": "mdi:restart"
     }
   }
 }
