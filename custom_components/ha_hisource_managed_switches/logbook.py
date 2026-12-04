@@ -35,13 +35,13 @@ _DEVICE_MESSAGES: dict[str, str] = {
     # Same wording as ha-linksys-velop for the shared event names.
     "node_online": "came back online",
     "node_offline": "went offline",
-    "node_rebooted": "restarted",
-    "node_reboot_requested": "restart requested",
+    "node_rebooted": "rebooted",
+    "node_reboot_requested": "reboot requested",
     "node_firmware_updated": "updated to firmware {new}",
     "counters_reset": "counters were reset",
     "authentication_failed": "sign-in failed",
     "uplink_changed": "uplink port changed from port {previous} to port {new}",
-    "node_reboot_failed": "did not restart (no sign of a restart was seen)",
+    "node_reboot_failed": "did not reboot (no sign of a reboot was seen)",
 }
 
 

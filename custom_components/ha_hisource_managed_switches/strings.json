@@ -155,13 +155,22 @@
       "message": "Port {port} is protected and cannot be disabled."
     },
     "reboot_pending": {
-      "message": "The switch is already restarting."
+      "message": "The switch is already rebooting."
     },
     "command_failed": {
       "message": "The switch did not accept the command."
     },
     "certificate_changed": {
       "message": "The switch presented a different certificate than the pinned one. Reconfigure the switch to pin the new certificate."
+    },
+    "unknown_node": {
+      "message": "The selected device is not a loaded HiSource switch."
+    },
+    "reboot_wait_timeout": {
+      "message": "The switch did not come back online within {seconds} seconds."
+    },
+    "reboot_not_confirmed": {
+      "message": "The switch did not show any sign of a reboot, so it may not have rebooted."
     }
   },
   "issues": {
@@ -368,10 +377,10 @@
     },
     "button": {
       "reboot": {
-        "name": "Restart"
+        "name": "Reboot"
       },
       "clear_counters": {
-        "name": "Reset counters"
+        "name": "Purge counters"
       }
     },
     "event": {
@@ -400,13 +409,13 @@
               "device_recovered": "Device recovered",
               "node_online": "Switch online",
               "node_offline": "Switch offline",
-              "node_rebooted": "Switch restarted",
-              "node_reboot_requested": "Switch restart requested",
+              "node_rebooted": "Switch rebooted",
+              "node_reboot_requested": "Switch reboot requested",
               "node_firmware_updated": "Firmware updated",
               "counters_reset": "Counters reset",
               "authentication_failed": "Authentication failed",
               "uplink_changed": "Uplink port changed",
-              "node_reboot_failed": "Switch restart not confirmed"
+              "node_reboot_failed": "Switch reboot not confirmed"
             }
           }
         }
@@ -432,6 +441,24 @@
     "rotate_secret_key": {
       "name": "Rotate secret key",
       "description": "Create a new encryption key and re-encrypt the stored logins."
+    },
+    "reboot_node": {
+      "name": "Reboot node",
+      "description": "Reboots a HiSource switch. Turn on Wait for online to continue only once the switches are back.",
+      "fields": {
+        "device_id": {
+          "name": "Node",
+          "description": "The HiSource switch to reboot."
+        },
+        "wait_for_online": {
+          "name": "Wait for online",
+          "description": "Wait until every selected switch is back online before the action finishes, so later steps (such as a notification) run after the reboot."
+        },
+        "timeout": {
+          "name": "Timeout",
+          "description": "How long to wait, in seconds, before the action fails. Only used with Wait for online."
+        }
+      }
     }
   }
 }

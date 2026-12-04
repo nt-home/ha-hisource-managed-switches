@@ -20,15 +20,15 @@ from custom_components.ha_hisource_managed_switches.domain.errors import (
 
 from .conftest import MAC
 
-REBOOT = "button.lab_switch_restart"
-CLEAR = "button.lab_switch_reset_counters"
+REBOOT = "button.lab_switch_reboot"
+CLEAR = "button.lab_switch_purge_counters"
 
 
 @pytest.fixture
 async def loaded(
     hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
 ) -> MockConfigEntry:
-    """Set up the entry and enable the Restart button."""
+    """Set up the entry and enable the Reboot button."""
     mock_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
     await hass.async_block_till_done()
@@ -87,7 +87,7 @@ async def test_reboot_pressed_once(
 async def test_clear_counters(
     hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
 ) -> None:
-    """Clear counters is sent once for all ports."""
+    """Purge counters is sent once for all ports."""
     await _press(hass, CLEAR)
     fake_port.async_clear_counters.assert_awaited_once_with([1, 2, 3, 4, 5])
 
@@ -139,7 +139,7 @@ async def test_errors_translated_and_not_retried(
     assert getattr(fake_port, method).await_count == 1
 
 
-async def test_buttons_stay_available_while_the_switch_restarts(
+async def test_buttons_stay_available_while_the_switch_reboots(
     hass: HomeAssistant, loaded: MockConfigEntry
 ) -> None:
     """The Activity card must not show an extra press when the buttons return."""
@@ -150,10 +150,10 @@ async def test_buttons_stay_available_while_the_switch_restarts(
         assert state.state != "unavailable"
 
 
-async def test_second_press_during_restart_is_refused(
+async def test_second_press_during_reboot_is_refused(
     hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
 ) -> None:
-    """A second press while restarting fails with its own message."""
+    """A second press while rebooting fails with its own message."""
     await _press(hass, REBOOT)
     with pytest.raises(HomeAssistantError) as raised:
         await _press(hass, REBOOT)

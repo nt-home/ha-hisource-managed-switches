@@ -25,9 +25,9 @@ async def async_setup_entry(
     entry: HiSourceConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add the reboot and clear-counters buttons."""
+    """Add the reboot and purge-counters buttons."""
     coordinator = entry.runtime_data
-    # Reset counters is listed before Restart: critical actions stay at the bottom.
+    # Purge counters is listed before Reboot: critical actions stay at the bottom.
     async_add_entities([ClearCountersButton(coordinator), RebootButton(coordinator)])
 
 
@@ -43,7 +43,7 @@ class _MaintenanceButton(HiSourceEntity, ButtonEntity):
 
     @property
     def available(self) -> bool:
-        """Stay available while the switch restarts.
+        """Stay available while the switch reboots.
 
         An unavailable button comes back with its last-press time, which the
         Activity card shows as one more, unexplained press.

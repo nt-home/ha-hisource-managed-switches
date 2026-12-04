@@ -1,7 +1,7 @@
 # HiSource Managed Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.3.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.4.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
-Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connection and Availability sensors, System Information and System Config diagnostics, restart and counter-reset buttons, a Network clients count with optional client join and leave events and presence trackers, and automation events.
+Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connection and Availability sensors, System Information and System Config diagnostics, reboot and counter-reset buttons, a Network clients count with optional client join and leave events and presence trackers, and automation events.
 
 ## Table of Contents
 
@@ -22,13 +22,13 @@ Home Assistant custom integration that monitors and controls HiSource S21 manage
 - Reports System Information: MAC address, serial number, firmware, hardware version, IP address, subnet mask, gateway and DNS server.
 - Reports port configuration: configured speed, duplex and flow control, trunk group, loop state, ingress and egress speed limit, storm suppression and EEE.
 - Reports System Config: Port Isolate (VLAN mode), Loop Prevention, Jumbo Frame and its MTU, port mirroring, Cloud Connection and DHCP client.
-- Provides Reset counters and Restart buttons (in that order, so the critical action is last in Controls), both enabled by default, plus port and device events for automations.
+- Provides Purge counters and Reboot buttons (in that order, so the critical action is last in Controls), both enabled by default, plus port and device events for automations.
 - Counts the clients on the switch in **Network clients**: the unique MAC addresses of the MAC configuration (static bindings) and of the Dynamic MAC Address Table (learned addresses), so a client that is in both counts once. The count is always on.
 - Reports the **Uplink port** (the port that leads to the rest of the network) and fires the `uplink_changed` event when it moves, so an automation can react.
 - Offers an optional **Clients** section in the options (all off by default): client join and leave events, presence trackers for every client (disabled by default) and a consider-home time.
 - Names the hub like the ha-linksys-velop integration: `HiSource <model> <last 4 characters of the serial>` (for example `HiSource AN8855 1234`); the device keeps the name set on the switch.
-- Lists link changes, outages, restarts, firmware updates and failed sign-ins on the Activity card of the device page as short sentences (for example `Lab switch port 3 link is down`).
-- Names entities by group so the device page lists them in priority order: Availability, Connection, Device events (Sensors card); Device, Feature, Network, then Port N (Diagnostic card); ports, Reset counters, then Restart (Controls card).
+- Lists link changes, outages, reboots, firmware updates and failed sign-ins on the Activity card of the device page as short sentences (for example `Lab switch port 3 link is down`).
+- Names entities by group so the device page lists them in priority order: Availability, Connection, Device events (Sensors card); Device, Feature, Network, then Port N (Diagnostic card); ports, Purge counters, then Reboot (Controls card).
 - Pins the switch certificate (on by default, used with Use SSL on and Verify SSL certificate off): setup reads the certificate the switch presents, keeps its SHA-256 fingerprint and refuses any other certificate afterwards, before the password is sent. After a switch reset or certificate renewal a repair issue appears; run Reconfigure with **Pin the switch certificate** on to pin the new certificate once you have confirmed the change.
 - Stores the host, port, user name and password encrypted, decrypts them only when a connection is built, and ships a CycloneDX software bill of materials and a provenance attestation with every release.
 - Sets up a switch on one connection page (host, port, user name, password, Use SSL, Verify SSL certificate, Pin the switch certificate); Home Assistant then asks for the device name and area in one step.
@@ -73,7 +73,7 @@ The integration is configured through the Home Assistant user interface (config 
 - The switch web interface serves HTTP only. To use HTTPS, put a TLS-terminating reverse proxy in front of it. The switch drops a `POST` whose header names are lower case (`content-length`), so HAProxy needs `h1-case-adjust` mappings for the common headers (global) and `option h1-case-adjust-bogus-server` (backend); otherwise login fails with a connection error (`HTTP 502`).
 - All System Config reads are read-only.
 - Entity names start with a group word, because the device page sorts each card by name: Availability and Connection (state), Device (firmware, hardware, serial number, online since), Feature (switch wide settings such as jumbo frame, loop prevention, port mirroring, VLAN mode), Network (addresses, DHCP client) and Port N. The same rule is used by the ha-linksys-velop integration. Existing entities keep their entity IDs; only the displayed names change.
-- Controls list the port switches, then Reset counters, then Restart (the former Reboot button; its entity ID is unchanged for existing installations). Both buttons have no entity category, so the device page has no Configuration card. Both buttons are enabled by default (an entity that an earlier version registered as disabled by the integration is enabled when the switch loads; one you disabled yourself stays disabled).
+- Controls list the port switches, then Purge counters, then Reboot (its entity ID is `button.<switch>_reboot` for new installations; an existing installation keeps the entity ID it already has). Both buttons have no entity category, so the device page has no Configuration card. Both buttons are enabled by default (an entity that an earlier version registered as disabled by the integration is enabled when the switch loads; one you disabled yourself stays disabled).
 - Entities that do the same job as in the ha-linksys-velop integration use the same icons: Availability (power plug, crossed out while offline), Connection, Cloud connection, IP address, Firmware, Device online since and Device events.
 - This integration was renamed from HiSource Smart Switches to HiSource Managed Switches: the domain is now `ha_hisource_managed_switches`, so remove the old integration and add the switch again after updating.
 - Every port and device event is also fired on the bus as `ha_hisource_managed_switches_event`; the logbook lists it on the device's Activity card. Home Assistant also lists entity state changes there, so a reload or restart shows entities as Unavailable.
@@ -81,11 +81,11 @@ The integration is configured through the Home Assistant user interface (config 
 - Configuration files: `custom_components/ha_hisource_managed_switches/manifest.json`, `hacs.json`, `pyproject.toml`.
 - **Supported devices.** Verified on the HiSource S21-5G (five copper ports, firmware `V2.0.1_20250416`, SoC AN8855) and on the same model behind a TLS-terminating reverse proxy. Other HiSource models with the same web interface may work but are not verified.
 - **Data updates.** The integration polls the switch locally. Each status refresh reads three pages in sequence (port configuration, link status, counters) and then scans the MAC address table (one start and normally one read); a table that cannot be read keeps the last one; identity and one System Config page are added on the slower cycle. After failed refreshes the interval backs off from 10 seconds up to 5 minutes, with jitter.
-- **Security.** Host, port, user name and password are stored encrypted (Fernet) with a key kept in a separate private store. The key rotates after 365 days or on demand with the administrator-only action `ha_hisource_managed_switches.rotate_secret_key`; the previous key is kept for one day after a rotation, then removed. Port switches and buttons need an administrator when a user triggers them. Port changes, Restart, Reset counters, key rotation, refused changes and failed sign-ins are written to the log as `audit` lines with the user id when there is one, and never with a password, address or MAC address. Diagnostics redact host, port, user name, password, MAC address and serial number.
+- **Security.** Host, port, user name and password are stored encrypted (Fernet) with a key kept in a separate private store. The key rotates after 365 days or on demand with the administrator-only action `ha_hisource_managed_switches.rotate_secret_key`; the previous key is kept for one day after a rotation, then removed. Port switches and buttons need an administrator when a user triggers them. Port changes, Reboot, Purge counters, key rotation, refused changes and failed sign-ins are written to the log as `audit` lines with the user id when there is one, and never with a password, address or MAC address. Diagnostics redact host, port, user name, password, MAC address and serial number.
 - **Known limitations.**
   - The switch serves HTTP only, so the login and the session cookie cross the network unencrypted unless a TLS proxy is in front. Place the switch on an isolated management network.
   - The switch allows only a few open sessions. The integration holds one and logs out on unload; close other browser sessions if setup reports no free session.
-  - Restart sends one command and then checks that the switch really restarted: an outage, or traffic counters that start over, counts as proof (verified on hardware, where the switch answers again within seconds). With no proof after 180 seconds the `node_reboot_failed` event fires. A second press while a restart is pending is refused. The Restart and Reset counters buttons stay available during a restart.
+  - Reboot sends one command and then checks that the switch really rebooted: an outage, or traffic counters that start over, counts as proof (verified on hardware, where the switch answers again within seconds). With no proof after 180 seconds the `node_reboot_failed` event fires. A second press while a reboot is pending is refused. The Reboot and Purge counters buttons stay available during a reboot.
   - The uplink port is inferred, because the switch has no uplink setting: it is the port with a link that carries the most learned MAC addresses that are not static bindings. A tie or an empty table keeps the last known port (unknown at first), and a change must hold for two refreshes.
   - The Cloud Connection page is read only and never changed.
   - Clients are the static bindings plus the MAC addresses the switch has learned, so they include other network devices (routers, access points, other switches) and carry no names or IP addresses; the events and trackers use the MAC address. A switch keeps an address for about five minutes after the device goes quiet, so a disconnect shows up with that delay, on top of the two refreshes a change must hold before an event fires. The first table after a start fires no events.
@@ -101,7 +101,17 @@ The integration is configured through the Home Assistant user interface (config 
 
 ## API Reference
 
-The integration publishes events for automations in three ways: event entities (`event.<switch>_device_events` and `event.<switch>_port_<N>_events`), the bus event `ha_hisource_managed_switches_event`, and the Activity card of the device. It also registers the actions `ha_hisource_managed_switches.refresh_now` and `ha_hisource_managed_switches.rotate_secret_key`.
+The integration publishes events for automations in three ways: event entities (`event.<switch>_device_events` and `event.<switch>_port_<N>_events`), the bus event `ha_hisource_managed_switches_event`, and the Activity card of the device. It also registers the administrator-only actions `ha_hisource_managed_switches.reboot_node`, `ha_hisource_managed_switches.refresh_now` and `ha_hisource_managed_switches.rotate_secret_key`.
+
+**Reboot node action or Reboot button.** Both send the same single command, are administrator only, are audit logged, fire the same `node_reboot_requested` event and refuse a second reboot while one is pending. The action (shown as `HiSource Managed Switches: Reboot node`) works like `ha_linksys_velop.reboot_node`: it takes several switches at once and can wait; the button returns as soon as the switch accepts the command.
+
+| Field             | Required | Default | Description                                                                                                                          |
+| ----------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `device_id`       | yes      |         | One or more HiSource switches, chosen with the device selector                                                                       |
+| `wait_for_online` | no       | off     | Finish only once every selected switch is confirmed back (an outage or counters that start over); fails if no sign of a reboot is seen |
+| `timeout`         | no       | 300     | Seconds to wait, 30 to 1800; used only with `wait_for_online`; the call fails with `reboot_wait_timeout` when a switch is not back in time |
+
+A device that is not a loaded HiSource switch rejects the whole call (`unknown_node`) before any switch reboots.
 
 **Sensors.** Both sensors stay available so an outage remains visible.
 
@@ -111,7 +121,7 @@ The integration publishes events for automations in three ways: event entities (
 | `sensor.<switch>_availability` | `online`, `offline`                    | Physical state: `offline` only after three refreshes in a row in which the switch gave no answer. A switch that answers with a refusal (rejected login, session limit, certificate error) is disconnected but still online.            |
 | `sensor.<switch>_network_clients` | number | Clients on the switch: the unique MAC addresses of the MAC configuration and the learned table (the switch's own address is left out). Unknown until both tables have been read. Works with the Clients options on or off. |
 | `sensor.<switch>_uplink_port` | port number | The port that leads to the rest of the network, inferred from the learned MAC addresses. Unknown until it can be told apart; keeps the last known port. |
-| `sensor.<switch>_device_online_since` | timestamp (Diagnostic)          | When Home Assistant first saw the switch online after setup, a restart or an offline outage. The attribute `online_for` spells out the time, for example `1 year, 2 months, 1 week, 3 days, 4 hours, 5 minutes`. Zero parts are left out. |
+| `sensor.<switch>_device_online_since` | timestamp (Diagnostic)          | When Home Assistant first saw the switch online after setup, a reboot or an offline outage. The attribute `online_for` spells out the time, for example `1 year, 2 months, 1 week, 3 days, 4 hours, 5 minutes`. Zero parts are left out. |
 
 The switch reports no uptime of its own, so Device online since counts from the moment Home Assistant first saw it online. A year counts as 365 days and a month as 30 days. Home Assistant also shows the timestamp as a relative time.
 
@@ -121,14 +131,14 @@ The switch reports no uptime of its own, so Device online since counts from the 
 | ----------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------- |
 | `device_unreachable`    | Three failed refreshes in a row (Connection is `disconnected`)                | none                                      | `<name> stopped answering`             |
 | `device_recovered`      | A refresh succeeds after one or more failed refreshes                        | none                                      | `<name> answers again`                 |
-| `node_offline`          | The Availability sensor becomes `offline` (not fired while a restart is under way)    | none                                      | `<name> went offline`                  |
+| `node_offline`          | The Availability sensor becomes `offline` (not fired while a reboot is under way)    | none                                      | `<name> went offline`                  |
 | `node_online`           | The Availability sensor returns to `online` after `node_offline`                      | none                                      | `<name> came back online`              |
-| `node_reboot_requested` | The Restart button is pressed                                                         | none                                      | `<name> restart requested`             |
-| `node_rebooted`         | The switch answers again after a restart from Home Assistant and showed proof of it (an outage or counters that started over) | none                                      | `<name> restarted`                     |
-| `node_reboot_failed`    | No proof of a restart within 180 seconds of the command                                | none                                      | `<name> did not restart (no sign of a restart was seen)` |
+| `node_reboot_requested` | The Reboot button is pressed                                                         | none                                      | `<name> reboot requested`             |
+| `node_rebooted`         | The switch answers again after a reboot from Home Assistant and showed proof of it (an outage or counters that started over) | none                                      | `<name> rebooted`                     |
+| `node_reboot_failed`    | No proof of a reboot within 180 seconds of the command                                | none                                      | `<name> did not reboot (no sign of a reboot was seen)` |
 | `uplink_changed`        | The uplink port moved to another port and stayed there for two refreshes              | `previous` (old port), `new` (port)       | `<name> uplink port changed from port <previous> to port <new>` |
 | `node_firmware_updated` | The firmware version changes between two refreshes                                    | `previous` (old version), `new` (version) | `<name> updated to firmware <version>` |
-| `counters_reset`        | The Reset counters button succeeds                                                    | none                                      | `<name> counters were reset`           |
+| `counters_reset`        | The Purge counters button succeeds                                                    | none                                      | `<name> counters were reset`           |
 | `authentication_failed` | The switch rejects the stored login                                                   | none                                      | `<name> sign-in failed`                |
 
 **Port events.** Fired on the port event entity, with the port number in `port`. No event fires on the first refresh after setup.
@@ -219,19 +229,35 @@ automation:
           message: "The dining switch has been offline for 5 minutes"
 ```
 
-Example: restart a switch every night and notify when it is back:
+Example: reboot a switch with the action, wait for it to return and then notify:
+
+```yaml
+actions:
+  - action: ha_hisource_managed_switches.reboot_node
+    continue_on_error: true
+    data:
+      device_id:
+        - 0123456789abcdef0123456789abcdef
+      wait_for_online: true
+      timeout: 600
+  - action: notify.notify
+    data:
+      message: "The dining switch is back"
+```
+
+Example: reboot a switch every night and notify when it is back:
 
 ```yaml
 automation:
-  - alias: Nightly restart
+  - alias: Nightly reboot
     triggers:
       - trigger: time
         at: "03:30:00"
     actions:
       - action: button.press
         target:
-          entity_id: button.dining_switch_restart
-  - alias: Restart finished
+          entity_id: button.dining_switch_reboot
+  - alias: Reboot finished
     triggers:
       - trigger: state
         entity_id: event.dining_switch_device_events
@@ -241,7 +267,7 @@ automation:
     actions:
       - action: notify.notify
         data:
-          message: "The dining switch restarted"
+          message: "The dining switch rebooted"
   - alias: Uplink moved
     triggers:
       - trigger: state
@@ -258,9 +284,11 @@ automation:
             {{ trigger.to_state.attributes.new }}
 ```
 
-**Upgrading to 1.3.0.** Network clients now also counts the static MAC bindings, so the number can rise. A new Uplink port sensor and the `uplink_changed` and `node_reboot_failed` device events are added. `node_rebooted` now fires only when a restart is proven. Restart now sends the command once, so a failed-command message after pressing it no longer hides a restart that happened.
+**Upgrading to 1.3.0.** Network clients now also counts the static MAC bindings, so the number can rise. A new Uplink port sensor and the `uplink_changed` and `node_reboot_failed` device events are added. `node_rebooted` now fires only when a reboot is proven. Reboot now sends the command once, so a failed-command message after pressing it no longer hides a reboot that happened.
 
-**Upgrading from 0.6.x.** The device event `device_rebooted` is now `node_rebooted`, the Connection sensor states `online`, `degraded` and `offline` are now `connected` and `disconnected`, and the Reboot button is named Restart; update automations that use the old names.
+**Upgrading to 1.4.0.** The Restart button is named Reboot again, as in ha-linksys-velop, and the Reset counters button is named Purge counters so that Reboot stays last in Controls. Entity IDs of existing installations do not change; automations that use the old entity IDs keep working. The new action `ha_hisource_managed_switches.reboot_node` is added.
+
+**Upgrading from 0.6.x.** The device event `device_rebooted` is now `node_rebooted`, the Connection sensor states `online`, `degraded` and `offline` are now `connected` and `disconnected`, and the Reboot button was briefly named Restart in 1.1.x to 1.3.0 (it is Reboot again); update automations that use the old names.
 
 **Upgrading to 1.2.0.** Existing switches keep working; switches with Use SSL on and Verify SSL certificate off have no pin yet and keep the repair issue until you run Reconfigure with Pin the switch certificate on.
 

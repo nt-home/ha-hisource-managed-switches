@@ -519,10 +519,10 @@ async def test_legacy_title_is_renamed_but_a_custom_one_is_kept(
     assert custom.title == "My switch"
 
 
-async def test_restart_button_is_enabled_by_default(
+async def test_reboot_button_is_enabled_by_default(
     hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
 ) -> None:
-    """The Restart button is on for new installs and for old disabled ones."""
+    """The Reboot button is on for new installs and for old disabled ones."""
     mock_entry.add_to_hass(hass)
     registry = er.async_get(hass)
     old = registry.async_get_or_create(

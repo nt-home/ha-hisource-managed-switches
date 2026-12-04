@@ -1,4 +1,4 @@
-"""Restart a real switch once and time what the integration would see.
+"""Reboot a real switch once and time what the integration would see.
 
 DISRUPTIVE: the switch drops off the network for about a minute. It runs the
 adapter's own ``async_reboot`` (one command, never repeated), then reads the
@@ -52,7 +52,7 @@ def _total(snapshot: Snapshot) -> int:
 
 
 async def main() -> int:
-    """Send one restart and print the timeline."""
+    """Send one reboot and print the timeline."""
     endpoint = parse_endpoint(
         os.environ.get("HISOURCE_URL") or os.environ.get("HISOURCE_HOST", "")
     )
@@ -80,9 +80,9 @@ async def main() -> int:
         start = time.monotonic()
         try:
             await adapter.async_reboot()
-            print(f"+{time.monotonic() - start:5.1f}s restart command sent, no error")
+            print(f"+{time.monotonic() - start:5.1f}s reboot command sent, no error")
         except DeviceError as exc:
-            print(f"+{time.monotonic() - start:5.1f}s restart command ERROR: {exc!r}")
+            print(f"+{time.monotonic() - start:5.1f}s reboot command ERROR: {exc!r}")
             return 1
         down_since: float | None = None
         while time.monotonic() - start < WATCH_SECONDS:
@@ -106,9 +106,9 @@ async def main() -> int:
                 f"(reset={total < before})"
             )
             if total < before:
-                print("restart proven by the counters alone")
+                print("reboot proven by the counters alone")
                 return 0
-        print("no outage and no counter reset seen: restart NOT confirmed")
+        print("no outage and no counter reset seen: reboot NOT confirmed")
         return 1
     finally:
         await adapter.async_close()

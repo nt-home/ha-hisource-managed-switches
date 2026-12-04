@@ -264,7 +264,7 @@ class HiSourceAdapter:
         try:
             await self._client.request(PATH_REBOOT, {"reboot_op": "reboot"}, once=True)
         except CannotConnectError:
-            _LOGGER.debug("The switch dropped the connection after the restart")
+            _LOGGER.debug("The switch dropped the connection after the reboot")
         finally:
             self._client.forget_session()
 

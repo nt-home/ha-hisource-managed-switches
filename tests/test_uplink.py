@@ -85,7 +85,7 @@ def test_logbook_text_for_the_uplink_change() -> None:
     data = {"type": "uplink_changed", "port": 0, "previous": "5", "new": "1"}
     assert describe(data)["message"] == "uplink port changed from port 5 to port 1"
     failed = describe({"type": "node_reboot_failed", "port": 0})
-    assert "did not restart" in failed["message"]
+    assert "did not reboot" in failed["message"]
 
 
 @pytest.fixture
