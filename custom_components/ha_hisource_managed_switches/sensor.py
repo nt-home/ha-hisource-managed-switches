@@ -201,6 +201,11 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
         value_fn=lambda s: None if s.clients is None else len(s.clients),
     ),
     DeviceSensorDescription(
+        key="uplink_port",
+        translation_key="uplink_port",
+        value_fn=lambda s: s.uplink_port,
+    ),
+    DeviceSensorDescription(
         key="firmware",
         translation_key="firmware",
         entity_category=EntityCategory.DIAGNOSTIC,

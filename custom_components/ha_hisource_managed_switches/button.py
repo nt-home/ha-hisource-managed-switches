@@ -8,7 +8,7 @@ from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
 from homeassistant.exceptions import HomeAssistantError
 
 from .const import DOMAIN
-from .domain.errors import DeviceError
+from .domain.errors import DeviceError, RebootPendingError
 from .entity import HiSourceEntity
 
 if TYPE_CHECKING:
@@ -41,6 +41,15 @@ class _MaintenanceButton(HiSourceEntity, ButtonEntity):
     page with the port switches instead of getting a Configuration card.
     """
 
+    @property
+    def available(self) -> bool:
+        """Stay available while the switch restarts.
+
+        An unavailable button comes back with its last-press time, which the
+        Activity card shows as one more, unexplained press.
+        """
+        return True
+
     async def _async_run(self, user_id: str | None) -> None:
         raise NotImplementedError
 
@@ -49,6 +58,10 @@ class _MaintenanceButton(HiSourceEntity, ButtonEntity):
         await self.async_require_admin()
         try:
             await self._async_run(self._user_id)
+        except RebootPendingError as exc:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="reboot_pending"
+            ) from exc
         except DeviceError as exc:
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="command_failed"

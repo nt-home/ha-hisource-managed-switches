@@ -130,10 +130,16 @@ class SystemSettings:
 
 @dataclass(frozen=True, slots=True)
 class ClientEntry:
-    """One MAC address the switch has learned, with the port it was seen on."""
+    """One client MAC address and the port it is bound to or was learned on.
+
+    ``static`` marks an entry of the MAC configuration (a configured binding that
+    stays listed whether or not the device is plugged in); a learned entry comes
+    from the Dynamic MAC Address Table and proves the client is present.
+    """
 
     mac: str
     port: int
+    static: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,6 +151,15 @@ class Snapshot:
     system: SystemSettings = field(default_factory=SystemSettings)
     # Learned MAC addresses; None until the switch has delivered the table once.
     clients: tuple[ClientEntry, ...] | None = None
+    # Port that leads towards the rest of the network; None while unknown.
+    uplink_port: int | None = None
+
+    @property
+    def learned_clients(self) -> tuple[ClientEntry, ...] | None:
+        """Return the clients seen on the wire (presence), without static bindings."""
+        if self.clients is None:
+            return None
+        return tuple(client for client in self.clients if not client.static)
 
     def port(self, number: int) -> PortData | None:
         """Return the port with the given number, if present."""

@@ -106,3 +106,36 @@ class ClientTracker:
                 self._confirmed[mac] = now
                 events.append(ClientEvent("client_joined", mac, now))
         return events
+
+
+class UplinkTracker:
+    """Confirm the uplink port and report a change once it has held.
+
+    The first port found is the baseline and fires nothing. An unknown reading
+    (``None``) keeps the confirmed port, so a quiet table never flaps. A different
+    port must be seen for ``CLIENT_DEBOUNCE`` refreshes in a row to count.
+    """
+
+    def __init__(self) -> None:
+        """Start without a baseline."""
+        self.port: int | None = None
+        self._pending: tuple[int, int] | None = None
+
+    def observe(self, candidate: int | None) -> tuple[int, int] | None:
+        """Return ``(previous, new)`` when the uplink moved, else ``None``."""
+        if candidate is None or candidate == self.port:
+            self._pending = None
+            return None
+        if self.port is None:
+            self.port = candidate
+            return None
+        count = (
+            self._pending[1] + 1
+            if self._pending and self._pending[0] == candidate
+            else 1
+        )
+        if count < CLIENT_DEBOUNCE:
+            self._pending = (candidate, count)
+            return None
+        previous, self.port, self._pending = self.port, candidate, None
+        return previous, candidate

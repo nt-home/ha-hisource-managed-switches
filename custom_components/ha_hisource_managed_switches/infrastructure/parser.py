@@ -34,6 +34,8 @@ MAX_COUNTER = 2**64 - 1
 CLIENT_MORE = frozenset({4, 6})
 CLIENT_DONE = frozenset({5, 7})
 MAX_CLIENT_ROWS = 16
+MAX_STATIC_CLIENTS = 128
+_STATIC_RE = re.compile(r"\bstaticinfo_ds\s*=\s*(\{.*?\})\s*;\s*</script>", re.DOTALL)
 _CLIENT_ROW_RE = re.compile(
     r"^\d{1,4},([0-9A-Fa-f]{12}),(0[xX][0-9A-Fa-f]{1,8}),\d{1,6}$"
 )
@@ -444,3 +446,29 @@ def parse_clients(
         if port is not None and mac != own_mac:
             entries.append(ClientEntry(mac, port))
     return result in CLIENT_DONE, entries
+
+
+def parse_static_clients(body: str, count: int) -> tuple[ClientEntry, ...]:
+    """Parse the MAC configuration of ``security_Maccfg.html`` (static bindings).
+
+    The page holds ``staticinfo_ds = {sys_mac, mac_info: [{idx, vids, mac, port}]}``.
+    Entries without a front panel port are dropped; the switch's own address is
+    removed later, when both tables are merged.
+    """
+    check_size(body)
+    match = _STATIC_RE.search(body)
+    if match is None:
+        raise ParseError("static clients")
+    data = _load(match.group(1), "static clients")
+    rows = data.get("mac_info") if isinstance(data, dict) else None
+    if not isinstance(rows, list) or len(rows) > MAX_STATIC_CLIENTS:
+        raise ParseError("static clients")
+    entries: list[ClientEntry] = []
+    for row in rows:
+        mac = row.get("mac") if isinstance(row, dict) else None
+        port = row.get("port") if isinstance(row, dict) else None
+        if not isinstance(mac, str) or not _MAC_RE.match(mac.lower()):
+            raise ParseError("static clients")
+        if isinstance(port, int) and not isinstance(port, bool) and 1 <= port <= count:
+            entries.append(ClientEntry(normalize_mac(mac), port, static=True))
+    return tuple(entries)

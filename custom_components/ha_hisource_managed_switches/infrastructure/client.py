@@ -168,14 +168,27 @@ class HiSourceClient:
         self._logged_in = True
 
     async def request(
-        self, path: str, params: Mapping[str, int | str] | None = None
+        self,
+        path: str,
+        params: Mapping[str, int | str] | None = None,
+        *,
+        once: bool = False,
     ) -> str:
-        """GET a protected resource; log in lazily and retry once on the stub."""
+        """GET a protected resource; log in lazily and retry once on the stub.
+
+        ``once`` is for actions that must never be repeated (reboot): the request
+        is sent a single time and a login stub in the answer is returned as it is,
+        because such an action may end the session itself.
+        """
         async with self._lock:
             fresh_login = not self._logged_in
             if fresh_login:
                 await self._login_locked()
             body = await self._fetch(path, params)
+            if once:
+                if is_login_stub(body):
+                    self._logged_in = False
+                return body
             if is_login_stub(body):
                 if fresh_login:
                     # Logged in moments ago: a second login cannot help.

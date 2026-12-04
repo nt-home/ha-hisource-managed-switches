@@ -49,3 +49,7 @@ class SecretUnavailableError(DeviceError):
 
 class ProtectedPortError(DeviceError):
     """The operation would disable a protected port."""
+
+
+class RebootPendingError(DeviceError):
+    """A restart is already under way, so another one is refused."""

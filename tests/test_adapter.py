@@ -253,3 +253,57 @@ async def test_close_logs_out(rig: Rig) -> None:
     await adapter.async_fetch()
     await adapter.async_close()
     assert len(emu.calls("/logout.cgi")) == 1
+
+
+async def test_reboot_answered_with_the_login_page_is_not_repeated(rig: Rig) -> None:
+    """A switch that ends the session with its reboot must be asked only once."""
+    adapter, emu = rig
+    await adapter.async_fetch()
+    emu.requests.clear()
+    emu.redirect_paths.add("/reboot.cgi")
+    await adapter.async_reboot()
+    assert len(emu.calls("/reboot.cgi")) == 1
+    assert len(emu.calls("/logon.cgi")) == 0
+
+
+async def test_reboot_proves_the_session_before_sending(rig: Rig) -> None:
+    """An expired session is renewed first, so a login page after the command
+    can only mean the command was taken."""
+    adapter, emu = rig
+    await adapter.async_fetch()
+    emu.expire_sessions()
+    emu.requests.clear()
+    await adapter.async_reboot()
+    paths = emu.paths()
+    assert paths.index("/logon.cgi") < paths.index("/reboot.cgi")
+    assert len(emu.calls("/reboot.cgi")) == 1
+
+
+async def test_reboot_dropped_connection_counts_as_taken() -> None:
+    """The switch may cut the connection while it goes down."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from custom_components.ha_hisource_managed_switches.domain.errors import (
+        CannotConnectError,
+    )
+
+    client = MagicMock()
+    client.request = AsyncMock(side_effect=[None, CannotConnectError()])
+    await HiSourceAdapter(client).async_reboot()
+    assert client.request.await_count == 2
+    client.forget_session.assert_called_once()
+
+
+async def test_reboot_fails_when_the_switch_is_not_reachable_beforehand() -> None:
+    """If the proof read fails, no reboot is sent and the error reaches the user."""
+    from unittest.mock import AsyncMock, MagicMock
+
+    from custom_components.ha_hisource_managed_switches.domain.errors import (
+        CannotConnectError,
+    )
+
+    client = MagicMock()
+    client.request = AsyncMock(side_effect=CannotConnectError())
+    with pytest.raises(CannotConnectError):
+        await HiSourceAdapter(client).async_reboot()
+    assert client.request.await_count == 1

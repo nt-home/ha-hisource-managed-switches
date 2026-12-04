@@ -137,3 +137,25 @@ async def test_errors_translated_and_not_retried(
         await _press(hass, entity)
     assert caught.value.translation_key == "command_failed"
     assert getattr(fake_port, method).await_count == 1
+
+
+async def test_buttons_stay_available_while_the_switch_restarts(
+    hass: HomeAssistant, loaded: MockConfigEntry
+) -> None:
+    """The Activity card must not show an extra press when the buttons return."""
+    await _press(hass, REBOOT)
+    for entity in (REBOOT, CLEAR):
+        state = hass.states.get(entity)
+        assert state is not None
+        assert state.state != "unavailable"
+
+
+async def test_second_press_during_restart_is_refused(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """A second press while restarting fails with its own message."""
+    await _press(hass, REBOOT)
+    with pytest.raises(HomeAssistantError) as raised:
+        await _press(hass, REBOOT)
+    assert raised.value.translation_key == "reboot_pending"
+    fake_port.async_reboot.assert_awaited_once()

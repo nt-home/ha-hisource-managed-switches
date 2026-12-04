@@ -29,6 +29,7 @@ SECTION_PATHS = (
     "/security_StormControlRpm.html",
     "/cfg_PortMirrorRpm.html",
     "/cfg_CloudConnection.html",
+    "/security_Maccfg.html",
 )
 PROTECTED_PATHS = (
     *SECTION_PATHS,
@@ -90,6 +91,8 @@ class SwitchEmulator:
             ("001300037f84", 2),
         ]
     )
+    # MAC configuration (static bindings): (mac without separators, port number).
+    static_macs: list[tuple[str, int]] = field(default_factory=list)
     # Number of entry polls that answer "still scanning" after a scan start.
     scan_polls: int = 0
     _scan_left: int = 0
@@ -191,8 +194,20 @@ class SwitchEmulator:
                 f"var mirr_info = {{mirrEn:{arr(self.mirror)}}};"
             ),
             "/cfg_CloudConnection.html": f"var mqttd_ds = {{ enable:{self.cloud}}};",
+            "/security_Maccfg.html": self.static_page(),
         }
         return f"<html><script>\n{bodies[path]}\n</script></html>"
+
+    def static_page(self) -> str:
+        """Return the data blocks of security_Maccfg.html (MAC configuration)."""
+        rows = "".join(
+            f"{{idx:{i},vids:1,mac:'{mac}',port:{port}}},"
+            for i, (mac, port) in enumerate(self.static_macs, 1)
+        )
+        return (
+            "</script><script>var staticinfo_ds={sys_mac:'0a0b0c0d0e0f',"
+            f"mac_info:[{rows}],hostnum:{len(self.static_macs)},maxhostnum:32,}};"
+        )
 
     def mac_table(self) -> str:
         """Return dynamicmacentry.xml: ``result;rows;vid,mac,0x<bits>,age;...``."""
