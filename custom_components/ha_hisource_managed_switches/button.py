@@ -58,13 +58,11 @@ class _MaintenanceButton(HiSourceEntity, ButtonEntity):
         await self.async_require_admin()
         try:
             await self._async_run(self._user_id)
-        except RebootPendingError as exc:
-            raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="reboot_pending"
-            ) from exc
         except DeviceError as exc:
+            pending = isinstance(exc, RebootPendingError)
+            key = "reboot_pending" if pending else "command_failed"
             raise HomeAssistantError(
-                translation_domain=DOMAIN, translation_key="command_failed"
+                translation_domain=DOMAIN, translation_key=key
             ) from exc
 
 
