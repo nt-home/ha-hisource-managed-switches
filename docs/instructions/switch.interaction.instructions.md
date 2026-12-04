@@ -25,17 +25,17 @@ Legend: **[V]** verified on the device, **[I]** inferred from page scripts or be
 
 ## 2. Capabilities map (what Home Assistant can do)
 
-| Capability                                                                        | Readable                  | Writable       | HA entity                                       | Source                                                       |
-| --------------------------------------------------------------------------------- | ------------------------- | -------------- | ----------------------------------------------- | ------------------------------------------------------------ |
-| Device identity (name, MAC, serial, IP, mask, gateway, DNS, firmware, hardware)   | Yes [V]                   | Not planned    | Device registry info, diagnostic sensors        | `sys_SystemInfoRpm.html`                                     |
-| Port admin state (enabled/disabled)                                               | Yes [V]                   | Yes [V]        | `switch` per port                               | `sys_portsetting.html` `all_info.state` / `port_setting.cgi` |
-| Port speed / duplex / flow-control **configuration**                              | Yes [V]                   | Yes [I]        | `select` per port (optional, phase 2)           | `all_info.spd_cfg`, `mode_cfg`, `fc_cfg`                     |
-| Port link status, negotiated speed, duplex, flow control                          | Yes [V]                   | No             | `binary_sensor` (connectivity), `sensor`        | `portCur.xml`                                                |
-| Traffic counters (tx/rx bytes and packets, 64-bit)                                | Yes [V]                   | Clear only [I] | `sensor` (`total_increasing`), `button` (clear) | `mibState.xml`, `clear_mib_counter.cgi`                      |
-| Reboot                                                                            | n/a                       | Yes [I]        | `button` (enabled by default)                   | `reboot.cgi?reboot_op=reboot`                                |
-| Learned MAC addresses ("clients") and the port each one sits on                   | Yes [V]                   | No             | `sensor` Network clients, optional events and `device_tracker` | `freshdynamicmac.cgi`, `dynamicmacentry.xml` (section 4.1b) |
-| PoE, SNMP, LLDP, cable diagnostics, IGMP                                          | **Not on this model** [V] | —              | none                                            | menus absent; `poeinfo_ds` undefined                         |
-| Account, VLAN, QoS, storm control, mirror, trunk, firmware upgrade, factory reset | Pages exist               | Out of scope   | none                                            | do not implement; risk of lock-out                           |
+| Capability                                                                        | Readable                  | Writable       | HA entity                                                      | Source                                                       |
+| --------------------------------------------------------------------------------- | ------------------------- | -------------- | -------------------------------------------------------------- | ------------------------------------------------------------ |
+| Device identity (name, MAC, serial, IP, mask, gateway, DNS, firmware, hardware)   | Yes [V]                   | Not planned    | Device registry info, diagnostic sensors                       | `sys_SystemInfoRpm.html`                                     |
+| Port admin state (enabled/disabled)                                               | Yes [V]                   | Yes [V]        | `switch` per port                                              | `sys_portsetting.html` `all_info.state` / `port_setting.cgi` |
+| Port speed / duplex / flow-control **configuration**                              | Yes [V]                   | Yes [I]        | `select` per port (optional, phase 2)                          | `all_info.spd_cfg`, `mode_cfg`, `fc_cfg`                     |
+| Port link status, negotiated speed, duplex, flow control                          | Yes [V]                   | No             | `binary_sensor` (connectivity), `sensor`                       | `portCur.xml`                                                |
+| Traffic counters (tx/rx bytes and packets, 64-bit)                                | Yes [V]                   | Clear only [I] | `sensor` (`total_increasing`), `button` (clear)                | `mibState.xml`, `clear_mib_counter.cgi`                      |
+| Reboot                                                                            | n/a                       | Yes [I]        | `button` (enabled by default)                                  | `reboot.cgi?reboot_op=reboot`                                |
+| Learned MAC addresses ("clients") and the port each one sits on                   | Yes [V]                   | No             | `sensor` Network clients, optional events and `device_tracker` | `freshdynamicmac.cgi`, `dynamicmacentry.xml` (section 4.1b)  |
+| PoE, SNMP, LLDP, cable diagnostics, IGMP                                          | **Not on this model** [V] | —              | none                                                           | menus absent; `poeinfo_ds` undefined                         |
+| Account, VLAN, QoS, storm control, mirror, trunk, firmware upgrade, factory reset | Pages exist               | Out of scope   | none                                                           | do not implement; risk of lock-out                           |
 
 PoE-capable siblings share the same firmware string table, so the library must **feature-detect per device** (is `poeinfo_ds` defined? how many port columns?) rather than assume a model.
 
@@ -113,19 +113,19 @@ All paths are relative to `http://<host>`. Method column is what the web UI uses
 
 Captured from the reference unit with `tools/capture_readonly.py`; redacted samples live in `tests/fixtures/real/`. All are GET pages with an inline script variable, parsed by the same fail-closed rules as section 5 (hexadecimal literals such as `0x1F` and arrays with trailing commas occur).
 
-| Section | Page | Inline data | Meaning |
-| --- | --- | --- | --- |
-| System Information | `sys_SystemInfoRpm.html` | `data_info.{macStr, snStr, ipStr, netmaskStr, gatewayStr, dnsStr, firmwareStr, hardwareStr, sysnameStr}` | each value is a one element array [V] |
-| IP settings | `sys_Ipsetting.html` | `ip_ds.state` | `0` static, `>=1` DHCP client [V] |
-| Port Settings | `sys_portsetting.html` | `all_info.{state, spd_cfg, mode_cfg, fc_cfg, ability, trunk_info}` | configured values per port; `trunk_info` `0` none, `1..4` trunk group [V] |
-| Port Isolate / VLAN mode | `vlan_PortBased.html` (also `vlan_8021q.html`, `security_Maccfg.html`) | `vlanState` | `1` port-based VLAN, `2` 802.1Q, `3` Port Isolate [I]; the unit reports `3` and shows the Port Isolate menu |
-| Loop Prevention | `cfg_LoopPreventionRpm.html` | `lpEn[0]`, `recTime[0]` (`"HH:MM"`), `portState[]` | enabled flag, recovery time, per port `0` normal, `1` blocked, `2` loop [V] from page constants |
-| EEE | `cfg_EEEConfig.html` | `eeeinfo_ds.{portNum, enable_bit}` | bitmask, bit N-1 is port N [V] |
-| Jumbo Frame | `cfg_JumboFrame.html` | `jumboinfo_ds.{enable, mtusize}` | size code `2..9` = 2..9 kB, `10` = 12 kB, `11` = 15 kB, `0` none [V] from the option list |
-| Port Speed Limit | `cfg_BandWidthControl.html` | `portspeed_info.{ingress, eggress}` | per port, unit 32 kbit/s, `0` unlimited [V] |
-| Storm Control | `security_StormControlRpm.html` | `sc_info.{BC,MC,UC}{state,mode,speed}` | broadcast, multicast, unknown unicast; mode `1` kbit/s, `0` packets/s [V] |
-| Port Mirror | `cfg_PortMirrorRpm.html` | `mirr_info.mirrEn[]` | one flag per session [V] |
-| Cloud Connection | `cfg_CloudConnection.html` | `mqttd_ds.enable` | `0` off [V] |
+| Section                  | Page                                                                   | Inline data                                                                                              | Meaning                                                                                                     |
+| ------------------------ | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| System Information       | `sys_SystemInfoRpm.html`                                               | `data_info.{macStr, snStr, ipStr, netmaskStr, gatewayStr, dnsStr, firmwareStr, hardwareStr, sysnameStr}` | each value is a one element array [V]                                                                       |
+| IP settings              | `sys_Ipsetting.html`                                                   | `ip_ds.state`                                                                                            | `0` static, `>=1` DHCP client [V]                                                                           |
+| Port Settings            | `sys_portsetting.html`                                                 | `all_info.{state, spd_cfg, mode_cfg, fc_cfg, ability, trunk_info}`                                       | configured values per port; `trunk_info` `0` none, `1..4` trunk group [V]                                   |
+| Port Isolate / VLAN mode | `vlan_PortBased.html` (also `vlan_8021q.html`, `security_Maccfg.html`) | `vlanState`                                                                                              | `1` port-based VLAN, `2` 802.1Q, `3` Port Isolate [I]; the unit reports `3` and shows the Port Isolate menu |
+| Loop Prevention          | `cfg_LoopPreventionRpm.html`                                           | `lpEn[0]`, `recTime[0]` (`"HH:MM"`), `portState[]`                                                       | enabled flag, recovery time, per port `0` normal, `1` blocked, `2` loop [V] from page constants             |
+| EEE                      | `cfg_EEEConfig.html`                                                   | `eeeinfo_ds.{portNum, enable_bit}`                                                                       | bitmask, bit N-1 is port N [V]                                                                              |
+| Jumbo Frame              | `cfg_JumboFrame.html`                                                  | `jumboinfo_ds.{enable, mtusize}`                                                                         | size code `2..9` = 2..9 kB, `10` = 12 kB, `11` = 15 kB, `0` none [V] from the option list                   |
+| Port Speed Limit         | `cfg_BandWidthControl.html`                                            | `portspeed_info.{ingress, eggress}`                                                                      | per port, unit 32 kbit/s, `0` unlimited [V]                                                                 |
+| Storm Control            | `security_StormControlRpm.html`                                        | `sc_info.{BC,MC,UC}{state,mode,speed}`                                                                   | broadcast, multicast, unknown unicast; mode `1` kbit/s, `0` packets/s [V]                                   |
+| Port Mirror              | `cfg_PortMirrorRpm.html`                                               | `mirr_info.mirrEn[]`                                                                                     | one flag per session [V]                                                                                    |
+| Cloud Connection         | `cfg_CloudConnection.html`                                             | `mqttd_ds.enable`                                                                                        | `0` off [V]                                                                                                 |
 
 **`vlan_MTU.html` (the Port Isolate page) closes the connection without a reply on the reference unit** (observed twice, 2026-12-01, while the other pages answered), so the client never requests it. Port Isolate is derived from `vlanState`.
 
@@ -135,11 +135,11 @@ The client reads the System Config pages once at setup and then at most one page
 
 The Dynamic MAC page (`security_Maccfg.html`) walks the learned-address table in the background. `security_Macaddress.html` answers `502` and is never requested.
 
-| Step | Request | Answer |
-| --- | --- | --- |
-| Start a scan | `GET /freshdynamicmac.cgi?firstreq=1&times=4` | `1;0; ;` (scan started, no rows yet) [V] |
-| Read rows | `GET /dynamicmacentry.xml` | `<result>;<rows>;<vid>,<mac>,0x<port bits>,<age>;...` [V] |
-| Next page | `GET /freshdynamicmac.cgi?firstreq=0&times=4`, then read again | the page script asks for it after 64 rows [I] |
+| Step         | Request                                                        | Answer                                                    |
+| ------------ | -------------------------------------------------------------- | --------------------------------------------------------- |
+| Start a scan | `GET /freshdynamicmac.cgi?firstreq=1&times=4`                  | `1;0; ;` (scan started, no rows yet) [V]                  |
+| Read rows    | `GET /dynamicmacentry.xml`                                     | `<result>;<rows>;<vid>,<mac>,0x<port bits>,<age>;...` [V] |
+| Next page    | `GET /freshdynamicmac.cgi?firstreq=0&times=4`, then read again | the page script asks for it after 64 rows [I]             |
 
 `result` is `4`/`6` while more rows follow and `5`/`7` when the table (or its last page) is complete; any other value means the scan is still running, so the client polls again [V from the page script and one live answer]. `mac` has no separators. Bit N of the port bitmap is port N, and bit 0 is the CPU port: the reference unit showed `0x2`, `0x4`, `0x8` and `0x20` for the connected ports 1, 2, 3 and 5, and never `0x10` for the unused port 4 [V]. Entries age out after the age shown (about 300 s), so a disconnected client stays listed for a few minutes.
 
@@ -147,14 +147,14 @@ Client rules: the client sends one start, then polls (about 0.25 s apart, at mos
 
 ### 4.2 Writes (all are GET, no token)
 
-| Action                                         | Request                                                                         | Status                                                    |
-| ---------------------------------------------- | ------------------------------------------------------------------------------- | --------------------------------------------------------- |
-| Enable or disable port(s)                      | `GET /port_setting.cgi?port_bit=<mask>&state=<0\|1>&port_type=0&trunkBitMap=0`  | [V]                                                       |
+| Action                                         | Request                                                                         | Status                          |
+| ---------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------- |
+| Enable or disable port(s)                      | `GET /port_setting.cgi?port_bit=<mask>&state=<0\|1>&port_type=0&trunkBitMap=0`  | [V]                             |
 | Change speed / duplex / flow control / ability | same endpoint with `speed`, `duplex`, `flowcontrol`, `ability` (encoding below) | [V] exercised on port 4 (below) |
-| Clear traffic counters                         | `GET /clear_mib_counter.cgi?port_bitmap=<mask>`                                 | [I]                                                       |
-| Reboot                                         | `GET /reboot.cgi?reboot_op=reboot`                                              | [I]                                                       |
-| Cloud (MQTT) on/off                            | `GET /mqttdSet.cgi?mqttd_en=0\|1`                                               | [I], **do not use**                                       |
-| Logout                                         | `GET /logout.cgi`                                                               | [V]                                                       |
+| Clear traffic counters                         | `GET /clear_mib_counter.cgi?port_bitmap=<mask>`                                 | [I]                             |
+| Reboot                                         | `GET /reboot.cgi?reboot_op=reboot`                                              | [I]                             |
+| Cloud (MQTT) on/off                            | `GET /mqttdSet.cgi?mqttd_en=0\|1`                                               | [I], **do not use**             |
+| Logout                                         | `GET /logout.cgi`                                                               | [V]                             |
 
 `port_bit` is a **bitmask**: port N = `1 << (N-1)`, so port 4 = `8`, ports 1 and 2 = `3` [V]. `port_type=0` means copper (all five ports here) and `trunkBitMap=0` means no trunks configured [V]; take both from `all_info` rather than hard-coding, because a trunked port changes the semantics.
 
@@ -293,7 +293,7 @@ Behavioural rules:
 
 - **Device-level:** `button` "Restart" (formerly Reboot; enabled by default, administrator only, audit logged) and `button` "Reset counters" (enabled by default), diagnostic sensors for firmware and IP.
 - **Hub naming** (same rule as ha-linksys-velop): the config entry title is `HiSource <model> <last 4 characters of the serial>` (`model` is `hardwareStr`, else `S21-5G`; the MAC suffix replaces an empty serial). The device name is the name set on the switch (`sysnameStr`), else `<model> <suffix>`. Entries that still carry the old automatic title are renamed once; a title the user chose is never changed.
-- **Clients** (section 4.1b): the `sensor` "Network clients" counts the learned MAC addresses and is always on. The options flow has a collapsed **Clients** section, all off by default: *Client join and leave events* (`client_joined` / `client_left` on the "Network client activity" event entity and on the bus, with `client_mac`, `client_name` (the MAC) and `port`; a change must hold for two refreshes and the first table fires nothing), *Track all clients* (one `device_tracker` per client, disabled by default) and *Consider home* (seconds, default 180).
+- **Clients** (section 4.1b): the `sensor` "Network clients" counts the learned MAC addresses and is always on. The options flow has a collapsed **Clients** section, all off by default: _Client join and leave events_ (`client_joined` / `client_left` on the "Network client activity" event entity and on the bus, with `client_mac`, `client_name` (the MAC) and `port`; a change must hold for two refreshes and the first table fires nothing), _Track all clients_ (one `device_tracker` per client, disabled by default) and _Consider home_ (seconds, default 180).
 - **Counters** are cumulative since device boot or last clear; use `state_class: total_increasing` so HA handles resets.
 - **Switch behaviour:** after a successful write use the page returned by the write as the new state (section 4.2) and request a coordinator refresh only for status/counters, to keep within the request budget.
 - **Diagnostics:** redact host, MAC, serial, username, password, cookie.

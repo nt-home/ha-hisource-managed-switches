@@ -3,12 +3,14 @@
 Date: 2026-12-01. Target: 10.7.7.21. No login was performed; all probes were read-only.
 
 ## Network surface
+
 - TCP 80 open (HTTP only). TCP 22, 23, 443, 830, 8080, 8443, 502, 1883, 5683, 8000, 8081, 9000 closed.
 - UDP 161: no reply to SNMP v2c `sysDescr` GET with communities `public` and `private`
   (SNMP disabled, filtered, or a non-default community). Unconfirmed either way.
 - Response headers include `Cf-Team` and `Server-Timing: cfReqDur` — origin unknown, to be explained.
 
 ## Web UI
+
 - Title `S21-5G`, copyright 2021. Login: `POST /logon.cgi` (form fields `username`, `password`, max 16 chars each).
   Language switch: `languagechange.cgi?lang_sel=`.
 - Errors: wrong credentials (`spn_error1`), session timeout (`spn_error5`), **maximum connections reached** (`login_max`).
@@ -25,6 +27,7 @@ Date: 2026-12-01. Target: 10.7.7.21. No login was performed; all probes were rea
   - Tools: `tools_reboot`, `tools_configuration`, `tools_FirmwareUpgrade`, `tools_RestoreToFactory`, `tools_icmpClient`
 
 ## Open questions (need an authenticated session)
+
 1. How the session is carried (cookie name, flags, lifetime) and the maximum concurrent sessions.
 2. How data pages are populated: inline JS variables vs `.cgi` XHR; the request/response formats.
 3. PoE: is control per port or only a global state? What power/status data is readable?
@@ -37,6 +40,7 @@ Date: 2026-12-01. Target: 10.7.7.21. No login was performed; all probes were rea
 # Authenticated phase (read-only, user logged in via browser pane)
 
 ## Device (this unit)
+
 - Hardware/sysname `AN8855` (Airoha switch SoC), firmware `V2.0.1_20250416`, **5 copper ports**, no PoE, no SFP in use.
 - The firmware string table is shared across models. **The menu on this unit is much smaller than the string table suggests**:
   System Info, IP, Account, Port Settings, Port Isolate, Port Trunk, Loop Prevention, Port Mirror, Speed Limit,
@@ -46,6 +50,7 @@ Date: 2026-12-01. Target: 10.7.7.21. No login was performed; all probes were rea
 - Cloud Connection (`mqttd`) is **disabled** (`mqttd_ds.enable = 0`).
 
 ## Protocol facts
+
 - Session: cookie named `Cookies` (readable from JS, i.e. not HttpOnly). Pages call `logout.cgi` to end it.
   Write calls from the cloud page append `document.cookie` to the query string, so the session token may also be accepted in the URL.
 - Reads are plain GETs, returned as simple strings or inline JS:
@@ -63,6 +68,7 @@ Date: 2026-12-01. Target: 10.7.7.21. No login was performed; all probes were rea
 - The device is slow and serialises requests: several parallel fetches timed out; single sequential requests succeed. `cfg_SnmpRpm.html` timed out once.
 
 ## Not yet verified
+
 - Exact `port_setting.cgi` parameter encoding and the numeric meaning of state/speed/duplex values (need one observed change).
 - Session lifetime, max concurrent sessions, and how login (`logon.cgi` POST) returns the cookie.
 - Account page deliberately not read (may expose credentials).
@@ -86,7 +92,7 @@ Date: 2026-12-01. Target: 10.7.7.21. No login was performed; all probes were rea
 
 - Browser network log: login is `POST /logon.cgi` -> HTTP 200 (form fields `username`, `password`, `logon`; urlencoded). Response headers/body were not exposed by the pane.
 - A script hook meant to record the response was lost when the page navigated (should have used `sessionStorage`); not repeated.
-- **Cookie behaviour:** a cookie named `Cookies` already exists on the login page *before* login (value length 23) and is
+- **Cookie behaviour:** a cookie named `Cookies` already exists on the login page _before_ login (value length 23) and is
   **replaced after a successful login (value length 32)**. No `Set-Cookie` header appeared on unauthenticated GETs (`/`, `logout.cgi`)
   and no page script sets cookies, so the new cookie most likely arrives as `Set-Cookie` on the `logon.cgi` response (unconfirmed).
 - **Auth is keyed on the cookie, not the client IP:** cookie-less `curl` requests from the same machine (a dummy-credential login
