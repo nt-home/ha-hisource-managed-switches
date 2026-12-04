@@ -7,6 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-04
+
+### Added
+
+- Added the static MAC bindings of the MAC configuration page (`security_Maccfg.html`) to the clients: **Network clients** now counts the unique MAC addresses of the MAC configuration and the Dynamic MAC Address Table, so a client in both tables counts once
+- Added the **Uplink port** sensor, which shows the port with a link that carries the most learned MAC addresses that are not static bindings
+- Added the `uplink_changed` device event (with `previous` and `new` port, and an Activity card sentence) that fires when the uplink port has moved for two refreshes in a row
+- Added the `node_reboot_failed` device event, which fires when no sign of a restart is seen within 180 seconds of the Restart command
+- Added `domain/clients.py` (client merge and uplink detection), `parse_static_clients`, `UplinkTracker` and `RebootPendingError`
+- Added the `once` option of the client request, for actions that must never be repeated
+- Added `tools/capture_mac_pages.py` and `tools/live_reboot_check.py`, and the `uplink port` line of `tools/live_readonly_check.py`
+- Added `tests/test_static_clients.py`, `tests/test_uplink.py`, the MAC configuration page of the emulator and a redacted `security_Maccfg.html` fixture
+
+### Changed
+
+- Changed Restart to send `reboot.cgi` exactly once, after a read that proves the session; a login page or a dropped connection after the command now counts as the switch taking it
+- Changed `node_rebooted` to fire only when the restart is proven by an outage or by traffic counters that start over
+- Changed the Restart and Reset counters buttons to stay available during a restart, so the Activity card no longer shows an extra press when they return
+- Changed Restart to refuse a second press while a restart is pending
+- Changed client join and leave events and presence trackers to use only learned addresses, because a static binding does not show that a device is present
+- Changed `docs/instructions/switch.interaction.instructions.md` and `README.md` for the MAC configuration, the uplink and the restart rules
+- Bumped version to `1.3.0` in `manifest.json` and `pyproject.toml`
+
+### Fixed
+
+- Fixed the Network clients count, which showed only the learned MAC addresses and missed the static bindings (1 instead of 4 on the production switch)
+- Fixed Restart answering `The switch did not accept the command` when the switch had taken it, and sending the restart twice on a login page answer
+
 ## [1.2.1] - 2026-12-04
 
 ### Changed
@@ -258,7 +286,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.2.1...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.2.0...v1.2.1
 [1.2.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.1.0...v1.1.1

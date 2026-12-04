@@ -33,7 +33,7 @@ Legend: **[V]** verified on the device, **[I]** inferred from page scripts or be
 | Port link status, negotiated speed, duplex, flow control                          | Yes [V]                   | No             | `binary_sensor` (connectivity), `sensor`                       | `portCur.xml`                                                |
 | Traffic counters (tx/rx bytes and packets, 64-bit)                                | Yes [V]                   | Clear only [I] | `sensor` (`total_increasing`), `button` (clear)                | `mibState.xml`, `clear_mib_counter.cgi`                      |
 | Reboot                                                                            | n/a                       | Yes [I]        | `button` (enabled by default)                                  | `reboot.cgi?reboot_op=reboot`                                |
-| Learned MAC addresses ("clients") and the port each one sits on                   | Yes [V]                   | No             | `sensor` Network clients, optional events and `device_tracker` | `freshdynamicmac.cgi`, `dynamicmacentry.xml` (section 4.1b)  |
+| Learned MAC addresses ("clients") and the port each one sits on                   | Yes [V]                   | No             | `sensor` Network clients, Uplink port, optional events and `device_tracker` | `security_Maccfg.html`, `freshdynamicmac.cgi`, `dynamicmacentry.xml` (section 4.1b)  |
 | PoE, SNMP, LLDP, cable diagnostics, IGMP                                          | **Not on this model** [V] | —              | none                                                           | menus absent; `poeinfo_ds` undefined                         |
 | Account, VLAN, QoS, storm control, mirror, trunk, firmware upgrade, factory reset | Pages exist               | Out of scope   | none                                                           | do not implement; risk of lock-out                           |
 
@@ -133,7 +133,7 @@ The client reads the System Config pages once at setup and then at most one page
 
 #### 4.1b MAC address table ("clients", captured 2026-12-03)
 
-The Dynamic MAC page (`security_Maccfg.html`) walks the learned-address table in the background. `security_Macaddress.html` answers `502` and is never requested.
+The MAC Manage page (`security_Maccfg.html`) walks the learned-address table in the background. `security_Macaddress.html` answers `502` and is never requested.
 
 | Step         | Request                                                        | Answer                                                    |
 | ------------ | -------------------------------------------------------------- | --------------------------------------------------------- |
@@ -142,6 +142,10 @@ The Dynamic MAC page (`security_Maccfg.html`) walks the learned-address table in
 | Next page    | `GET /freshdynamicmac.cgi?firstreq=0&times=4`, then read again | the page script asks for it after 64 rows [I]             |
 
 `result` is `4`/`6` while more rows follow and `5`/`7` when the table (or its last page) is complete; any other value means the scan is still running, so the client polls again [V from the page script and one live answer]. `mac` has no separators. Bit N of the port bitmap is port N, and bit 0 is the CPU port: the reference unit showed `0x2`, `0x4`, `0x8` and `0x20` for the connected ports 1, 2, 3 and 5, and never `0x10` for the unused port 4 [V]. Entries age out after the age shown (about 300 s), so a disconnected client stays listed for a few minutes.
+
+**MAC configuration (static bindings, captured 2026-12-04).** The same page, `security_Maccfg.html`, also carries `staticinfo_ds = {sys_mac, mac_info: [{idx, vids, mac, port}], hostnum, maxhostnum}` (the "MAC configuration" table of MAC Manage) and `portinfo_ds.maxhostnums` (per port limit) [V]. A static binding stays listed whether or not the device is plugged in, so it is a client for the count but not proof of presence. The page is read as the System Config section `static_macs` (at most every 10 minutes). The Network clients count is the **unique MAC addresses of both tables** (a MAC in both counts once and keeps its learned port); while either table is unknown the count is unknown.
+
+**Uplink port.** The switch has no LLDP or uplink setting, so the uplink is inferred: the port with a link that carries the most **learned** MAC addresses that are not static bindings (devices behind the uplink must be learned, local devices are bound). A tie, an empty table or no linked port gives "unknown" and keeps the last confirmed port; a different port must hold for two refreshes before the `uplink_changed` event fires. On the reference unit the result is port 5 [V].
 
 Client rules: the client sends one start, then polls (about 0.25 s apart, at most 12 polls) and publishes only a **complete** table; a failed, malformed or unfinished scan keeps the last table and never fails the refresh (a partial table would look like clients that left). The switch's own MAC and entries without a front panel port are dropped. Rows are validated strictly (hexadecimal MAC, `0x` bitmap, at most 16 rows per answer, at most 512 entries in all). This is the only source of "clients": the switch has no names or IP addresses for them, so a client is identified by its MAC address.
 
@@ -152,7 +156,7 @@ Client rules: the client sends one start, then polls (about 0.25 s apart, at mos
 | Enable or disable port(s)                      | `GET /port_setting.cgi?port_bit=<mask>&state=<0\|1>&port_type=0&trunkBitMap=0`  | [V]                             |
 | Change speed / duplex / flow control / ability | same endpoint with `speed`, `duplex`, `flowcontrol`, `ability` (encoding below) | [V] exercised on port 4 (below) |
 | Clear traffic counters                         | `GET /clear_mib_counter.cgi?port_bitmap=<mask>`                                 | [I]                             |
-| Reboot                                         | `GET /reboot.cgi?reboot_op=reboot`                                              | [I]                             |
+| Reboot                                         | `GET /reboot.cgi?reboot_op=reboot`                                              | [V] 2026-12-04, see below       |
 | Cloud (MQTT) on/off                            | `GET /mqttdSet.cgi?mqttd_en=0\|1`                                               | [I], **do not use**             |
 | Logout                                         | `GET /logout.cgi`                                                               | [V]                             |
 
@@ -167,6 +171,8 @@ Encoding taken from the UI's `do_submit()` (read, not run): the query is `port_b
 **Hazard: omitting `state` enables the port.** That speed write carried no `state`, and port 4 (disabled) came back **enabled** (`state` 0 to 1). It was restored with `state=0`. The earlier "only send changed fields" rule is therefore unsafe: **every write must include `state=<current or desired>`, taken from the latest `all_info.state`**, otherwise a speed or flow-control change can silently bring up a disabled port. The unit has no `flowcontrol` default tested; send the current `fc_cfg` (as 0/1) explicitly too.
 
 **Clear-counters test (port 4, 2026-12-01).** `clear_mib_counter.cgi?port_bitmap=8` returned HTTP 200 with a 43-byte body, an all-zero table in the `mibState.xml` layout (`0,0,0,0,0,;0,0,0,0,0,;0,0,0,0,0,;0,0,0,0,0,`). Port 4's counters were already `0`, so no change was observable there, and the counters of ports 1, 2, 3 and 5 kept increasing normally (the mask did not leak to other ports). Not yet shown: that the call actually zeroes a live port, and whether it clears counters on the device or only moves a display baseline. That needs a live port and loses its history, so it was not run. Do not treat the zero body as the new counter values.
+
+**Reboot test (production unit, 2026-12-04).** One `reboot.cgi?reboot_op=reboot` was accepted without error and the switch answered again within 11 seconds with traffic counters that had started over; no outage was seen at a 4 second poll. Rules that follow: send the command exactly once after a read that proves the session (a login page or a dropped connection after it means the command was taken, and a retry would restart the switch twice); prove the restart by an outage **or** by counters that are lower than before; if neither shows within 180 seconds report `node_reboot_failed`; refuse a second restart while one is pending.
 
 **The write response is the refreshed Port Settings page.** Parse `all_info` from the response and use it as the confirmed new state; this saves a request and avoids a read-after-write race.
 
@@ -293,7 +299,7 @@ Behavioural rules:
 
 - **Device-level:** `button` "Restart" (formerly Reboot; enabled by default, administrator only, audit logged) and `button` "Reset counters" (enabled by default), diagnostic sensors for firmware and IP.
 - **Hub naming** (same rule as ha-linksys-velop): the config entry title is `HiSource <model> <last 4 characters of the serial>` (`model` is `hardwareStr`, else `S21-5G`; the MAC suffix replaces an empty serial). The device name is the name set on the switch (`sysnameStr`), else `<model> <suffix>`. Entries that still carry the old automatic title are renamed once; a title the user chose is never changed.
-- **Clients** (section 4.1b): the `sensor` "Network clients" counts the learned MAC addresses and is always on. The options flow has a collapsed **Clients** section, all off by default: _Client join and leave events_ (`client_joined` / `client_left` on the "Network client activity" event entity and on the bus, with `client_mac`, `client_name` (the MAC) and `port`; a change must hold for two refreshes and the first table fires nothing), _Track all clients_ (one `device_tracker` per client, disabled by default) and _Consider home_ (seconds, default 180).
+- **Clients** (section 4.1b): the `sensor` "Network clients" counts the unique MAC addresses of the MAC configuration and the learned table and is always on; the `sensor` "Uplink port" shows the inferred uplink. The options flow has a collapsed **Clients** section, all off by default: _Client join and leave events_ (`client_joined` / `client_left` on the "Network client activity" event entity and on the bus, with `client_mac`, `client_name` (the MAC) and `port`; a change must hold for two refreshes and the first table fires nothing), _Track all clients_ (one `device_tracker` per client, disabled by default) and _Consider home_ (seconds, default 180).
 - **Counters** are cumulative since device boot or last clear; use `state_class: total_increasing` so HA handles resets.
 - **Switch behaviour:** after a successful write use the page returned by the write as the new state (section 4.2) and request a coordinator refresh only for status/counters, to keep within the request budget.
 - **Diagnostics:** redact host, MAC, serial, username, password, cookie.

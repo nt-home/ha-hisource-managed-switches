@@ -40,6 +40,8 @@ _DEVICE_MESSAGES: dict[str, str] = {
     "node_firmware_updated": "updated to firmware {new}",
     "counters_reset": "counters were reset",
     "authentication_failed": "sign-in failed",
+    "uplink_changed": "uplink port changed from port {previous} to port {new}",
+    "node_reboot_failed": "did not restart (no sign of a restart was seen)",
 }
 
 
@@ -55,10 +57,15 @@ def describe(data: Mapping[str, Any]) -> dict[str, str]:
     name = _clean(data.get("device_name") or "") or DEVICE_LABEL
     port = _clean(data.get("port", ""))
     new = _clean(data.get("new", ""))
+    previous = _clean(data.get("previous", ""))
     client = _clean(data.get("client_mac", ""))
     template = _PORT_MESSAGES.get(kind) if port.isdecimal() else None
     template = template or _DEVICE_MESSAGES.get(kind)
-    message = template.format(port=port, new=new, client=client) if template else kind
+    message = (
+        template.format(port=port, new=new, client=client, previous=previous)
+        if template
+        else kind
+    )
     return {LOGBOOK_ENTRY_NAME: name, LOGBOOK_ENTRY_MESSAGE: message}
 
 

@@ -59,6 +59,8 @@ MAX_SLOW_INTERVAL = 1440
 BACKOFF_BASE_SECONDS = 10
 MAX_BACKOFF_SECONDS = 300
 DEGRADED_AFTER_FAILURES = 3
+# A restart counts as failed when the switch showed no sign of it in this time.
+REBOOT_CONFIRM_SECONDS = 180
 IDENTITY_REFRESH_SECONDS = 600
 COALESCE_DELAY_SECONDS = 0.05
 CONFIG_ENTRY_MINOR_VERSION = 1
@@ -93,6 +95,8 @@ DEVICE_EVENT_TYPES = [
     "node_firmware_updated",
     "counters_reset",
     "authentication_failed",
+    "uplink_changed",
+    "node_reboot_failed",
 ]
 
 CONNECTION_STATES = ["connected", "disconnected"]

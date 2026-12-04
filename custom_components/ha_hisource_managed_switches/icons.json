@@ -127,6 +127,9 @@
       },
       "clients_total": {
         "default": "mdi:devices"
+      },
+      "uplink_port": {
+        "default": "mdi:arrow-up-bold-box-outline"
       }
     },
     "button": {

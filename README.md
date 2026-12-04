@@ -1,5 +1,5 @@
 # HiSource Managed Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.2.1-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.3.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connection and Availability sensors, System Information and System Config diagnostics, restart and counter-reset buttons, a Network clients count with optional client join and leave events and presence trackers, and automation events.
 
@@ -23,7 +23,8 @@ Home Assistant custom integration that monitors and controls HiSource S21 manage
 - Reports port configuration: configured speed, duplex and flow control, trunk group, loop state, ingress and egress speed limit, storm suppression and EEE.
 - Reports System Config: Port Isolate (VLAN mode), Loop Prevention, Jumbo Frame and its MTU, port mirroring, Cloud Connection and DHCP client.
 - Provides Reset counters and Restart buttons (in that order, so the critical action is last in Controls), both enabled by default, plus port and device events for automations.
-- Counts the clients on the switch in **Network clients**: the MAC addresses the switch has learned on its ports. The count is always on.
+- Counts the clients on the switch in **Network clients**: the unique MAC addresses of the MAC configuration (static bindings) and of the Dynamic MAC Address Table (learned addresses), so a client that is in both counts once. The count is always on.
+- Reports the **Uplink port** (the port that leads to the rest of the network) and fires the `uplink_changed` event when it moves, so an automation can react.
 - Offers an optional **Clients** section in the options (all off by default): client join and leave events, presence trackers for every client (disabled by default) and a consider-home time.
 - Names the hub like the ha-linksys-velop integration: `HiSource <model> <last 4 characters of the serial>` (for example `HiSource AN8855 1234`); the device keeps the name set on the switch.
 - Lists link changes, outages, restarts, firmware updates and failed sign-ins on the Activity card of the device page as short sentences (for example `Lab switch port 3 link is down`).
@@ -84,9 +85,10 @@ The integration is configured through the Home Assistant user interface (config 
 - **Known limitations.**
   - The switch serves HTTP only, so the login and the session cookie cross the network unencrypted unless a TLS proxy is in front. Place the switch on an isolated management network.
   - The switch allows only a few open sessions. The integration holds one and logs out on unload; close other browser sessions if setup reports no free session.
-  - Restart is not verified on hardware. A connection that drops while the switch restarts may show as a failed command, and the entities recover on the next successful refresh.
+  - Restart sends one command and then checks that the switch really restarted: an outage, or traffic counters that start over, counts as proof (verified on hardware, where the switch answers again within seconds). With no proof after 180 seconds the `node_reboot_failed` event fires. A second press while a restart is pending is refused. The Restart and Reset counters buttons stay available during a restart.
+  - The uplink port is inferred, because the switch has no uplink setting: it is the port with a link that carries the most learned MAC addresses that are not static bindings. A tie or an empty table keeps the last known port (unknown at first), and a change must hold for two refreshes.
   - The Cloud Connection page is read only and never changed.
-  - Clients are MAC addresses the switch has learned, so they include other network devices (routers, access points, other switches) and carry no names or IP addresses; the events and trackers use the MAC address. A switch keeps an address for about five minutes after the device goes quiet, so a disconnect shows up with that delay, on top of the two refreshes a change must hold before an event fires. The first table after a start fires no events.
+  - Clients are the static bindings plus the MAC addresses the switch has learned, so they include other network devices (routers, access points, other switches) and carry no names or IP addresses; the events and trackers use the MAC address. A switch keeps an address for about five minutes after the device goes quiet, so a disconnect shows up with that delay, on top of the two refreshes a change must hold before an event fires. The first table after a start fires no events.
   - Turning Client join and leave events or Track all clients off removes the client event entity or the trackers when the switch reloads (saving the options reloads it).
 - **Troubleshooting.** The setup and repair messages name the cause:
   - Cannot connect: check host, port, SSL and that the switch answers in a browser. An `HTTP 502` from a proxy means the proxy cannot reach the switch or is missing the header mappings above.
@@ -107,7 +109,8 @@ The integration publishes events for automations in three ways: event entities (
 | ------------------------- | ------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `sensor.<switch>_connection`   | `connected`, `disconnected`            | Network state: `connected` while Home Assistant reads data from the switch, `disconnected` after any failed refresh.                                                                                                                  |
 | `sensor.<switch>_availability` | `online`, `offline`                    | Physical state: `offline` only after three refreshes in a row in which the switch gave no answer. A switch that answers with a refusal (rejected login, session limit, certificate error) is disconnected but still online.            |
-| `sensor.<switch>_network_clients` | number | Clients on the switch: the learned MAC addresses (the switch's own address is left out). Unknown until the first table has been read. Works with the Clients options on or off. |
+| `sensor.<switch>_network_clients` | number | Clients on the switch: the unique MAC addresses of the MAC configuration and the learned table (the switch's own address is left out). Unknown until both tables have been read. Works with the Clients options on or off. |
+| `sensor.<switch>_uplink_port` | port number | The port that leads to the rest of the network, inferred from the learned MAC addresses. Unknown until it can be told apart; keeps the last known port. |
 | `sensor.<switch>_device_online_since` | timestamp (Diagnostic)          | When Home Assistant first saw the switch online after setup, a restart or an offline outage. The attribute `online_for` spells out the time, for example `1 year, 2 months, 1 week, 3 days, 4 hours, 5 minutes`. Zero parts are left out. |
 
 The switch reports no uptime of its own, so Device online since counts from the moment Home Assistant first saw it online. A year counts as 365 days and a month as 30 days. Home Assistant also shows the timestamp as a relative time.
@@ -121,7 +124,9 @@ The switch reports no uptime of its own, so Device online since counts from the 
 | `node_offline`          | The Availability sensor becomes `offline` (not fired while a restart is under way)    | none                                      | `<name> went offline`                  |
 | `node_online`           | The Availability sensor returns to `online` after `node_offline`                      | none                                      | `<name> came back online`              |
 | `node_reboot_requested` | The Restart button is pressed                                                         | none                                      | `<name> restart requested`             |
-| `node_rebooted`         | The switch answers again after a restart from Home Assistant                          | none                                      | `<name> restarted`                     |
+| `node_rebooted`         | The switch answers again after a restart from Home Assistant and showed proof of it (an outage or counters that started over) | none                                      | `<name> restarted`                     |
+| `node_reboot_failed`    | No proof of a restart within 180 seconds of the command                                | none                                      | `<name> did not restart (no sign of a restart was seen)` |
+| `uplink_changed`        | The uplink port moved to another port and stayed there for two refreshes              | `previous` (old port), `new` (port)       | `<name> uplink port changed from port <previous> to port <new>` |
 | `node_firmware_updated` | The firmware version changes between two refreshes                                    | `previous` (old version), `new` (version) | `<name> updated to firmware <version>` |
 | `counters_reset`        | The Reset counters button succeeds                                                    | none                                      | `<name> counters were reset`           |
 | `authentication_failed` | The switch rejects the stored login                                                   | none                                      | `<name> sign-in failed`                |
@@ -237,7 +242,23 @@ automation:
       - action: notify.notify
         data:
           message: "The dining switch restarted"
+  - alias: Uplink moved
+    triggers:
+      - trigger: state
+        entity_id: event.dining_switch_device_events
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.to_state.attributes.event_type == 'uplink_changed' }}"
+    actions:
+      - action: notify.notify
+        data:
+          message: >-
+            The dining switch uplink moved from port
+            {{ trigger.to_state.attributes.previous }} to port
+            {{ trigger.to_state.attributes.new }}
 ```
+
+**Upgrading to 1.3.0.** Network clients now also counts the static MAC bindings, so the number can rise. A new Uplink port sensor and the `uplink_changed` and `node_reboot_failed` device events are added. `node_rebooted` now fires only when a restart is proven. Restart now sends the command once, so a failed-command message after pressing it no longer hides a restart that happened.
 
 **Upgrading from 0.6.x.** The device event `device_rebooted` is now `node_rebooted`, the Connection sensor states `online`, `degraded` and `offline` are now `connected` and `disconnected`, and the Reboot button is named Restart; update automations that use the old names.
 

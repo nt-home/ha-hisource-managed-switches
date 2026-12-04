@@ -29,6 +29,7 @@ from .const import (
     OPT_CLIENT_EVENTS,
     OPT_PROTECTED_PORTS,
     OPT_SCAN_INTERVAL,
+    REBOOT_CONFIRM_SECONDS,
 )
 from .domain.errors import (
     CannotConnectError,
@@ -39,8 +40,9 @@ from .domain.errors import (
     MaxSessionsError,
     ParseError,
     ProtectedPortError,
+    RebootPendingError,
 )
-from .domain.events import ClientTracker, diff_snapshots
+from .domain.events import ClientTracker, UplinkTracker, diff_snapshots
 from .domain.models import Snapshot
 
 if TYPE_CHECKING:
@@ -92,9 +94,15 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         self._listeners_events: list[EventListener] = []
         # Client join and leave events are opt-in; the tracker only runs when on.
         self._clients = ClientTracker()
+        self._uplink = UplinkTracker()
         self._op_lock = asyncio.Lock()
         self._batch: _Batch | None = None
         self._rebooting = False
+        # A restart is confirmed by an outage or by counters that start over; it
+        # fails when neither shows within REBOOT_CONFIRM_SECONDS.
+        self._reboot_deadline = 0.0
+        self._reboot_outage = False
+        self._reboot_baseline = 0
         # Physical state of the switch: it counts as offline only after repeated
         # connection failures; any answer (even a refusal) proves it is online.
         self._unreachable = False
@@ -209,10 +217,14 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
                     translation_domain=DOMAIN, translation_key=_error_key(exc)
                 ) from exc
         self.last_refresh_seconds = time.monotonic() - started
-        self._after_success()
+        self._after_success(snapshot)
         self._publish_events(snapshot)
+        changed = self._uplink.observe(snapshot.uplink_port)
+        snapshot = replace(snapshot, uplink_port=self._uplink.port)
+        if changed is not None:
+            self._emit(0, "uplink_changed", str(changed[0]), str(changed[1]))
         if self.client_events_enabled:
-            for event in self._clients.observe(snapshot.clients):
+            for event in self._clients.observe(snapshot.learned_clients):
                 self._emit_client(event)
         return snapshot
 
@@ -226,27 +238,44 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             self.online_since = dt_util.utcnow()
         self._offline_announced = False
 
-    def _after_success(self) -> None:
-        recovered = self.consecutive_failures > 0 or self._rebooting
-        if recovered:
-            self._emit_device(
-                "node_rebooted" if self._rebooting else "device_recovered"
-            )
-        if self._rebooting:
+    def _reboot_verdict(self, snapshot: Snapshot) -> str | None:
+        """Return ``confirmed``, ``failed`` or ``None`` while a restart is pending.
+
+        Proof of a restart is an outage seen after the command, or traffic counters
+        that are lower than before it (they start over when the switch boots).
+        """
+        if not self._rebooting:
+            return None
+        if self._reboot_outage or _counter_total(snapshot) < self._reboot_baseline:
+            return "confirmed"
+        return "failed" if time.monotonic() >= self._reboot_deadline else None
+
+    def _after_success(self, snapshot: Snapshot) -> None:
+        verdict = self._reboot_verdict(snapshot)
+        if verdict == "confirmed":
+            self._emit_device("node_rebooted")
             self._unreachable = False
             self._offline_announced = False
             self.online_since = dt_util.utcnow()
         else:
+            if verdict == "failed":
+                self._emit_device("node_reboot_failed")
+            elif self.consecutive_failures > 0:
+                self._emit_device("device_recovered")
             self._mark_answered()
         if self.online_since is None:
             self.online_since = dt_util.utcnow()
-        self._rebooting = False
+        pending = self._rebooting and verdict is None
+        self._rebooting = pending
         self.consecutive_failures = 0
         self.last_error_class = None
-        self.update_interval = timedelta(seconds=self._base)
+        self.update_interval = timedelta(
+            seconds=BACKOFF_BASE_SECONDS if pending else self._base
+        )
 
     def _register_failure(self, exc: DeviceError) -> None:
         self.consecutive_failures += 1
+        self._reboot_outage = self._reboot_outage or self._rebooting
         self.last_error_class = type(exc).__name__
         if self.consecutive_failures == DEGRADED_AFTER_FAILURES:
             _LOGGER.warning(
@@ -363,6 +392,9 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
     async def async_reboot(self, user_id: str | None = None) -> None:
         """Reboot the switch once and mark the entities unavailable."""
         entry_id = self.config_entry.entry_id
+        if self._rebooting:
+            audit("reboot", "denied", entry_id, user_id)
+            raise RebootPendingError
         audit("reboot", "requested", entry_id, user_id)
         try:
             async with self._op_lock:
@@ -373,9 +405,20 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         audit("reboot", "success", entry_id, user_id)
         self._emit_device("node_reboot_requested")
         self._rebooting = True
+        self._reboot_outage = False
+        self._reboot_baseline = _counter_total(self.data)
+        self._reboot_deadline = time.monotonic() + REBOOT_CONFIRM_SECONDS
         self.last_update_success = False
         self.async_update_listeners()
         self.update_interval = timedelta(seconds=BACKOFF_BASE_SECONDS)
+
+
+def _counter_total(snapshot: Snapshot) -> int:
+    """Return the sum of all traffic counters, which only a restart makes drop."""
+    return sum(
+        c.tx_bytes + c.rx_bytes + c.tx_packets + c.rx_packets
+        for c in (port.counters for port in snapshot.ports)
+    )
 
 
 def _error_key(exc: DeviceError) -> str:

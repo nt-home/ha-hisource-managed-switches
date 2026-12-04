@@ -34,6 +34,7 @@ from custom_components.ha_hisource_managed_switches.domain.errors import (
     MaxSessionsError,
     ParseError,
     ProtectedPortError,
+    RebootPendingError,
 )
 
 from .conftest import make_snapshot
@@ -434,16 +435,56 @@ async def test_reboot_marks_unavailable_and_recovers(
     assert coordinator.last_update_success
 
 
-async def test_reboot_recovery_without_failures(
-    coordinator: HiSourceCoordinator, events: Events
+def _after_reboot_counters(fake_port: MagicMock) -> None:
+    """Make the next snapshot look like a switch that just booted (counters 0)."""
+    base = make_snapshot()
+    ports = tuple(
+        replace(p, counters=replace(p.counters, tx_bytes=0, rx_bytes=0))
+        for p in base.ports
+    )
+    fake_port.async_fetch.return_value = replace(base, ports=ports)
+
+
+async def test_reboot_confirmed_by_restarted_counters(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock, events: Events
 ) -> None:
-    """A first successful refresh after the reboot emits node_rebooted."""
+    """Counters that start over prove a restart even when no outage was seen."""
     await coordinator.async_reboot()
+    _after_reboot_counters(fake_port)
     await coordinator.async_refresh()
     assert _kinds(events) == [
         (0, "node_reboot_requested"),
         (0, "node_rebooted"),
     ]
+
+
+async def test_reboot_without_proof_stays_pending_then_fails(
+    coordinator: HiSourceCoordinator, events: Events
+) -> None:
+    """No outage and no counter reset: wait, then report the restart as failed."""
+    await coordinator.async_reboot()
+    await coordinator.async_refresh()
+    assert _kinds(events) == [(0, "node_reboot_requested")]
+    assert coordinator.update_interval == timedelta(seconds=BACKOFF_BASE_SECONDS)
+    coordinator._reboot_deadline = 0.0  # noqa: SLF001
+    await coordinator.async_refresh()
+    assert _kinds(events) == [
+        (0, "node_reboot_requested"),
+        (0, "node_reboot_failed"),
+    ]
+    assert coordinator.update_interval == timedelta(seconds=DEFAULT_SCAN_INTERVAL)
+    await coordinator.async_refresh()
+    assert (0, "node_rebooted") not in _kinds(events)
+
+
+async def test_second_reboot_refused_while_one_is_pending(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A second press during a restart is refused instead of rebooting again."""
+    await coordinator.async_reboot()
+    with pytest.raises(RebootPendingError):
+        await coordinator.async_reboot()
+    fake_port.async_reboot.assert_awaited_once()
 
 
 async def test_clear_counters_calls_once_and_refreshes(

@@ -154,6 +154,9 @@
     "protected_port": {
       "message": "Port {port} is protected and cannot be disabled."
     },
+    "reboot_pending": {
+      "message": "The switch is already restarting."
+    },
     "command_failed": {
       "message": "The switch did not accept the command."
     },
@@ -358,6 +361,9 @@
       },
       "clients_total": {
         "name": "Network clients"
+      },
+      "uplink_port": {
+        "name": "Uplink port"
       }
     },
     "button": {
@@ -398,7 +404,9 @@
               "node_reboot_requested": "Switch restart requested",
               "node_firmware_updated": "Firmware updated",
               "counters_reset": "Counters reset",
-              "authentication_failed": "Authentication failed"
+              "authentication_failed": "Authentication failed",
+              "uplink_changed": "Uplink port changed",
+              "node_reboot_failed": "Switch restart not confirmed"
             }
           }
         }

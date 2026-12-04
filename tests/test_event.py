@@ -65,6 +65,8 @@ async def test_event_types_declared(
         "node_firmware_updated",
         "counters_reset",
         "authentication_failed",
+        "uplink_changed",
+        "node_reboot_failed",
     ]
     entry = er.async_get(hass).async_get(_port(2))
     assert entry is not None

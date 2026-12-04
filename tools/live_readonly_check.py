@@ -115,6 +115,7 @@ async def main() -> int:
             if clients is None
             else {n: sum(c.port == n for c in clients) for n in range(1, 9)},
         )
+        print("uplink port:", snapshot.uplink_port)
         print("hub title:", snapshot.identity.title.rsplit(" ", 1)[0], "<suffix>")
         for port_data in snapshot.ports:
             data = asdict(port_data)

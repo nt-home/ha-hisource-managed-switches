@@ -7,6 +7,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from ..domain.clients import detect_uplink, merge_clients
 from ..domain.errors import CannotConnectError, InvalidInputError, ParseError
 from ..domain.models import ClientEntry, Snapshot, SystemSettings
 from .parser import (
@@ -22,6 +23,7 @@ from .parser import (
     parse_port_config,
     parse_port_status,
     parse_speed_limits,
+    parse_static_clients,
     parse_storm,
     parse_system_info,
     parse_vlan_mode,
@@ -70,6 +72,8 @@ SECTION_PAGES: dict[str, tuple[str, Callable[[str, int], Any]]] = {
     "storm": ("/security_StormControlRpm.html", parse_storm),
     "mirror": ("/cfg_PortMirrorRpm.html", lambda body, _count: parse_mirror(body)),
     "cloud": ("/cfg_CloudConnection.html", lambda body, _count: parse_cloud(body)),
+    # The MAC configuration (static bindings) is part of the network clients.
+    "static_macs": ("/security_Maccfg.html", parse_static_clients),
 }
 
 
@@ -128,11 +132,14 @@ class HiSourceAdapter:
         if not identity_renewed or not self._sections_loaded:
             await self._refresh_sections(count)
         await self._refresh_clients(identity.mac, count)
+        ports = build_ports(config, status, counters, self._sections)
+        static = self._sections.get("static_macs")
         return Snapshot(
             identity=identity,
-            ports=build_ports(config, status, counters, self._sections),
+            ports=ports,
             system=self._system_settings(),
-            clients=self._clients,
+            clients=merge_clients(self._clients, static, identity.mac),
+            uplink_port=detect_uplink(self._clients, static, ports),
         )
 
     async def _refresh_clients(self, own_mac: str, count: int) -> None:
@@ -247,9 +254,19 @@ class HiSourceAdapter:
         await self._client.request(PATH_CLEAR_COUNTERS, {"port_bitmap": mask})
 
     async def async_reboot(self) -> None:
-        """Request a reboot once; the session is dropped afterwards."""
-        await self._client.request(PATH_REBOOT, {"reboot_op": "reboot"})
-        self._client.forget_session()
+        """Request a reboot exactly once; the session is dropped afterwards.
+
+        A read first proves the session is alive, so an answer that is a login
+        page or a dropped connection after the request means the switch took the
+        command and went down, never that it was refused.
+        """
+        await self._client.request(PATH_PORT_SETTINGS)
+        try:
+            await self._client.request(PATH_REBOOT, {"reboot_op": "reboot"}, once=True)
+        except CannotConnectError:
+            _LOGGER.debug("The switch dropped the connection after the restart")
+        finally:
+            self._client.forget_session()
 
     async def async_close(self) -> None:
         """Log out and close the session."""
