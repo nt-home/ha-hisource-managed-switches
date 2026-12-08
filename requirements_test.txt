@@ -4,4 +4,4 @@ ruff==0.17.6
 mypy==2.4.1
 pylint==4.1.4
 pip-audit==2.10.1
-cyclonedx-bom==9.0.0
+cyclonedx-bom==9.0.2
