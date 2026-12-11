@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-11
+
+### Added
+
+- Added `CLAUDE.md` with the shared agent instructions for this integration, which point to the documents in `docs/` as the source of truth
+- Added the `.claude/rules` project rule files for agent safety, source-of-truth precedence, quality gates, git and release workflow, and the integration's coding, security and testing conventions
+
+### Changed
+
+- Bumped version to 1.4.1 in `manifest.json` and `pyproject.toml`
+
 ## [1.4.0] - 2026-12-04
 
 ### Added
@@ -303,7 +314,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.2.0...v1.2.1

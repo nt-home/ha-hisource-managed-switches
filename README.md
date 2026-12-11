@@ -298,6 +298,8 @@ automation:
 
 Contributions are welcome. Fork the [repository](https://github.com/nt-home/ha-hisource-managed-switches), create a branch, make your changes, and open a pull request. Run `pytest` to verify your changes before submitting.
 
+The repository includes `CLAUDE.md` and the project rule files in `.claude/rules/`, which guide AI coding agents working on this integration. The documents in `docs/` remain the source of truth, and the rules point to them.
+
 ## Tests
 
 ```sh

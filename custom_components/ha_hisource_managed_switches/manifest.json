@@ -14,5 +14,5 @@
     "custom_components.ha_hisource_managed_switches"
   ],
   "requirements": [],
-  "version": "1.4.0"
+  "version": "1.4.1"
 }
