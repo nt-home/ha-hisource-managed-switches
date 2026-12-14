@@ -162,3 +162,16 @@ async def test_listeners_removed_on_unload(
     assert await hass.config_entries.async_unload(loaded.entry_id)
     await hass.async_block_till_done()
     assert coordinator._listeners_events == []  # noqa: SLF001
+
+
+async def test_entity_id_rename_keeps_listener(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """Renaming the entity_id keeps the entity and its event subscription."""
+    new_id = "event.renamed_port_1_events"
+    er.async_get(hass).async_update_entity(_port(1), new_entity_id=new_id)
+    await hass.async_block_till_done()
+    fake_port.async_fetch.return_value = make_snapshot(link=(0, 1, 1, 0, 1))
+    await loaded.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert _attrs(hass, new_id)["event_type"] == "link_down"

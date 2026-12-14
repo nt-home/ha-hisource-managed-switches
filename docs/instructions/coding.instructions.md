@@ -78,7 +78,7 @@ The stack below is the current baseline confirmed against primary sources on 202
 | Platform runtime          | Host-provided single asynchronous event loop  | Executes all integration code; blocking work must be offloaded         | Technical requirements performance targets                         |
 | Platform storage registry | Host-provided                                 | Persists configuration and encrypted credentials; no separate database | Security requirements SR-001 and SR-020                            |
 | Ruff                      | 0.17.6                                        | Formatter and primary linter                                           | Platform code style; current release on the Python package index   |
-| Pylint                    | 4.1.4                                         | Secondary linter with project-specific checks                          | Platform code style                                                |
+| Pylint                    | 4.1.5                                         | Secondary linter with project-specific checks                          | Platform code style                                                |
 | mypy                      | 2.4.1                                         | Static type checker                                                    | Technical requirements code quality gates                          |
 | pytest                    | 9.2.0                                         | Test runner                                                            | Technical requirements testing strategy                            |
 | Hosted workflow runner    | Host-provided                                 | Continuous integration gates                                           | Technical requirements deployment strategy                         |
@@ -557,7 +557,7 @@ The obligations above are summarised from the official texts linked in Reference
 **Tools**
 
 - Ruff 0.17.6 release. Astral, 2026. https://pypi.org/project/ruff/
-- Pylint 4.1.4 release. Pylint developers, 2026. https://pypi.org/project/pylint/
+- Pylint 4.1.5 release. Pylint developers, 2026. https://pypi.org/project/pylint/
 - mypy 2.4.1 release. mypy community, 2026. https://pypi.org/project/mypy/
 - pytest 9.2.0 release. pytest developers, 2026. https://pypi.org/project/pytest/
 
