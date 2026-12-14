@@ -50,12 +50,6 @@ def _storm_attrs(rule: StormRule | None) -> dict[str, Any] | None:
 
 PORT_FLAGS: tuple[PortFlagDescription, ...] = (
     PortFlagDescription(
-        key="port_eee",
-        translation_key="port_eee",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda p: p.eee_enabled,
-    ),
-    PortFlagDescription(
         key="port_storm_broadcast",
         translation_key="port_storm_broadcast",
         entity_category=EntityCategory.DIAGNOSTIC,
@@ -91,18 +85,6 @@ SYSTEM_FLAGS: tuple[SystemFlagDescription, ...] = (
         translation_key="port_isolate",
         entity_category=EntityCategory.DIAGNOSTIC,
         value_fn=lambda s: s.system.port_isolate,
-    ),
-    SystemFlagDescription(
-        key="loop_prevention",
-        translation_key="loop_prevention",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda s: s.system.loop_prevention,
-    ),
-    SystemFlagDescription(
-        key="jumbo_frame",
-        translation_key="jumbo_frame",
-        entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda s: s.system.jumbo_enabled,
     ),
     SystemFlagDescription(
         key="port_mirror",

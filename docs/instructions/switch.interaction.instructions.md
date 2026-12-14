@@ -35,6 +35,7 @@ Legend: **[V]** verified on the device, **[I]** inferred from page scripts or be
 | Reboot                                                                            | n/a                       | Yes [I]        | `button` (enabled by default)                                               | `reboot.cgi?reboot_op=reboot`                                                       |
 | Learned MAC addresses ("clients") and the port each one sits on                   | Yes [V]                   | No             | `sensor` Network clients, Uplink port, optional events and `device_tracker` | `security_Maccfg.html`, `freshdynamicmac.cgi`, `dynamicmacentry.xml` (section 4.1b) |
 | PoE, SNMP, LLDP, cable diagnostics, IGMP                                          | **Not on this model** [V] | —              | none                                                                        | menus absent; `poeinfo_ds` undefined                                                |
+| Loop Prevention, Jumbo Frame (on/off, size), per-port EEE                         | Yes [V]                   | Yes [V]        | `switch`, `select` (Configuration card)                                     | section 4.2a                                                                        |
 | Account, VLAN, QoS, storm control, mirror, trunk, firmware upgrade, factory reset | Pages exist               | Out of scope   | none                                                                        | do not implement; risk of lock-out                                                  |
 
 PoE-capable siblings share the same firmware string table, so the library must **feature-detect per device** (is `poeinfo_ds` defined? how many port columns?) rather than assume a model.
@@ -148,6 +149,20 @@ The MAC Manage page (`security_Maccfg.html`) walks the learned-address table in 
 **Uplink port.** The switch has no LLDP or uplink setting, so the uplink is inferred: the port with a link that carries the most **learned** MAC addresses that are not static bindings (devices behind the uplink must be learned, local devices are bound). A tie, an empty table or no linked port gives "unknown" and keeps the last confirmed port; a different port must hold for two refreshes before the `uplink_changed` event fires. On the reference unit the result is port 5 [V].
 
 Client rules: the client sends one start, then polls (about 0.25 s apart, at most 12 polls) and publishes only a **complete** table; a failed, malformed or unfinished scan keeps the last table and never fails the refresh (a partial table would look like clients that left). The switch's own MAC and entries without a front panel port are dropped. Rows are validated strictly (hexadecimal MAC, `0x` bitmap, at most 16 rows per answer, at most 512 entries in all). This is the only source of "clients": the switch has no names or IP addresses for them, so a client is identified by its MAC address.
+
+### 4.2a Configuration writes (verified on the production unit, 2026-12-14)
+
+The submit code of each page was read from the live pages and every write was run once against the production switch and restored afterwards (16 of 16 checks passed).
+
+| Feature          | Request                                                       | Rules                                                                                                                                               |
+| ---------------- | ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Loop Prevention  | `GET /loop_prevention_set.cgi?lpEn=0\|1`                      | The page refuses `1` while `stpEn` is `1` (spanning tree); the client reports a conflict instead of sending it. `recTime` has no control on the page |
+| Jumbo Frame      | `GET /jumboframeSet.cgi?jumboframe_en=0\|1&mtu_size=<code>`   | Off sends `mtu_size=0`. Codes: `2`..`9` = 2..9 kB, `10` = 12 kB, `11` = 15 kB. The switch forgets the size while off, so the client remembers the last one (default 9 kB) |
+| EEE (per port)   | `GET /eeeSet.cgi?state=0\|1&portBit=<mask>`                   | Bit N-1 is port N. The page sends only the bits that change (`state=1`: ports still off; `state=0`: ports still on), and so does the client      |
+
+All three answer a page that is not the settings page, so the client **reads the settings page again** and returns what it shows; nothing is assumed. A write is skipped when the page already shows the wanted value. EEE was only toggled on a port without a link, because a link may renegotiate when EEE changes.
+
+**Decided not to write (Configuration card review).** Port Isolate is the VLAN mode: `pvlanModeSet.cgi` switches between port-based and 802.1Q VLAN, asks for a confirmation in the page and rewrites the VLAN membership of every port, and the dedicated Port Isolate page (`vlan_MTU.html`) drops the connection on the reference unit, so a wrong write can cut the management path. Cloud connection is documented as "do not use" (section 1). DHCP changes the address the integration uses. Port mirroring and storm control need several coordinated fields per port. They stay read-only diagnostics.
 
 ### 4.2 Writes (all are GET, no token)
 
@@ -297,6 +312,7 @@ Behavioural rules:
 | `sensor` (`data_size`, `total_increasing`) | `rx_bytes`, `tx_bytes`     | `mibState`               | disabled |
 | `sensor` (`total_increasing`)              | `rx_packets`, `tx_packets` | `mibState`               | disabled |
 
+- **Configuration card (entity category `config`):** `switch` loop prevention, `switch` jumbo frame, `select` jumbo frame MTU and a `switch` EEE per port (section 4.2a). Writes need an administrator, are audited and publish the confirmed value into the shared snapshot, which fires the events.
 - **Device-level:** `button` "Reboot" (enabled by default, administrator only, audit logged), the action `reboot_node` (same command, optionally waits for the switch to return) and `button` "Purge counters" (enabled by default), diagnostic sensors for firmware and IP.
 - **Hub naming** (same rule as ha-linksys-velop): the config entry title is `HiSource <model> <last 4 characters of the serial>` (`model` is `hardwareStr`, else `S21-5G`; the MAC suffix replaces an empty serial). The device name is the name set on the switch (`sysnameStr`), else `<model> <suffix>`. Entries that still carry the old automatic title are renamed once; a title the user chose is never changed.
 - **Clients** (section 4.1b): the `sensor` "Network clients" counts the unique MAC addresses of the MAC configuration and the learned table and is always on; the `sensor` "Uplink port" shows the inferred uplink. The options flow has a collapsed **Clients** section, all off by default: _Client join and leave events_ (`client_joined` / `client_left` on the "Network client activity" event entity and on the bus, with `client_mac`, `client_name` (the MAC) and `port`; a change must hold for two refreshes and the first table fires nothing), _Track all clients_ (one `device_tracker` per client, disabled by default) and _Consider home_ (seconds, default 180).

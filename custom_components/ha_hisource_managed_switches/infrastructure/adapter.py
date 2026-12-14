@@ -8,8 +8,21 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from ..domain.clients import detect_uplink, merge_clients
-from ..domain.errors import CannotConnectError, InvalidInputError, ParseError
-from ..domain.models import ClientEntry, Snapshot, SystemSettings
+from ..domain.errors import (
+    CannotConnectError,
+    FeatureConflictError,
+    InvalidInputError,
+    ParseError,
+)
+from ..domain.models import (
+    DEFAULT_JUMBO_MTU_KB,
+    JUMBO_CODE_BY_KB,
+    ClientEntry,
+    JumboFrame,
+    LoopPrevention,
+    Snapshot,
+    SystemSettings,
+)
 from .parser import (
     build_ports,
     parse_clients,
@@ -58,6 +71,9 @@ CLIENT_POLL_DELAY_SECONDS = 0.25
 PATH_PORT_SETTING_WRITE = "/port_setting.cgi"
 PATH_CLEAR_COUNTERS = "/clear_mib_counter.cgi"
 PATH_REBOOT = "/reboot.cgi"
+PATH_LOOP_WRITE = "/loop_prevention_set.cgi"
+PATH_JUMBO_WRITE = "/jumboframeSet.cgi"
+PATH_EEE_WRITE = "/eeeSet.cgi"
 
 # Read-only System Config pages: name -> (path, parser taking body and port count).
 # Port Isolate has no page of its own here: ``vlan_MTU.html`` makes the reference
@@ -107,6 +123,9 @@ class HiSourceAdapter:
         self._sections_loaded = False
         # Last complete MAC table; kept when a scan fails so clients never flap.
         self._clients: tuple[ClientEntry, ...] | None = None
+        # Last Jumbo Frame size seen enabled; used when the feature is turned on
+        # again without a size (the switch forgets the size while it is off).
+        self._last_jumbo_kb: int | None = None
 
     async def async_get_identity(self) -> DeviceIdentity:
         """Return the identity, fetching it when missing or older than 10 minutes."""
@@ -246,6 +265,91 @@ class HiSourceAdapter:
             )
             confirmed = parse_port_config(body)
         return tuple(value == 1 for value in confirmed.state)
+
+    async def _port_count(self) -> int:
+        """Return the number of ports from a fresh Port Settings page."""
+        return len(
+            parse_port_config(await self._client.request(PATH_PORT_SETTINGS)).state
+        )
+
+    def _store_section(self, name: str, value: Any) -> None:
+        """Keep a section confirmed by a write and age it from now."""
+        self._sections[name] = value
+        self._section_due[name] = time.monotonic() + self._slow_seconds
+
+    async def async_set_loop_prevention(self, *, enabled: bool) -> LoopPrevention:
+        """Turn Loop Prevention on or off; the page is read again to confirm it.
+
+        The switch refuses to enable it while spanning tree is on, so that case is
+        reported instead of sending a write that would silently do nothing.
+        """
+        count = await self._port_count()
+        path = SECTION_PAGES["loop"][0]
+        current = parse_loop_prevention(await self._client.request(path), count)
+        if current.enabled == enabled:
+            self._store_section("loop", current)
+            return current
+        if enabled and current.stp_enabled:
+            raise FeatureConflictError("spanning tree")
+        await self._client.request(PATH_LOOP_WRITE, {"lpEn": int(enabled)})
+        confirmed = parse_loop_prevention(await self._client.request(path), count)
+        self._store_section("loop", confirmed)
+        return confirmed
+
+    async def async_set_jumbo_frame(
+        self, *, enabled: bool, mtu_kb: int | None = None
+    ) -> JumboFrame:
+        """Turn Jumbo Frame on or off, or change its size while it is on.
+
+        Turning it off sends size ``0``; turning it on without a size uses the last
+        size the switch showed, else the default.
+        """
+        if mtu_kb is not None and mtu_kb not in JUMBO_CODE_BY_KB:
+            raise InvalidInputError("mtu")
+        path = SECTION_PAGES["jumbo"][0]
+        current = parse_jumbo(await self._client.request(path))
+        if current.mtu_kb is not None:
+            self._last_jumbo_kb = current.mtu_kb
+        wanted = mtu_kb or current.mtu_kb or self._last_jumbo_kb or DEFAULT_JUMBO_MTU_KB
+        if not enabled:
+            wanted_code = 0
+            if not current.enabled:
+                self._store_section("jumbo", current)
+                return current
+        else:
+            if current.enabled and current.mtu_kb == wanted:
+                self._store_section("jumbo", current)
+                return current
+            wanted_code = JUMBO_CODE_BY_KB[wanted]
+        await self._client.request(
+            PATH_JUMBO_WRITE,
+            {"jumboframe_en": int(enabled), "mtu_size": wanted_code},
+        )
+        confirmed = parse_jumbo(await self._client.request(path))
+        if confirmed.mtu_kb is not None:
+            self._last_jumbo_kb = confirmed.mtu_kb
+        self._store_section("jumbo", confirmed)
+        return confirmed
+
+    async def async_set_eee(
+        self, ports: Collection[int], *, enabled: bool
+    ) -> tuple[bool, ...]:
+        """Enable or disable EEE on ports; only ports that change are sent."""
+        count = await self._port_count()
+        mask = port_mask(ports, count)
+        path = SECTION_PAGES["eee"][0]
+        current = parse_eee(await self._client.request(path), count)
+        on_mask = sum(1 << i for i, value in enumerate(current) if value)
+        change = (mask & ~on_mask) if enabled else (mask & on_mask)
+        if change == 0:
+            self._store_section("eee", current)
+            return current
+        await self._client.request(
+            PATH_EEE_WRITE, {"state": int(enabled), "portBit": change}
+        )
+        confirmed = parse_eee(await self._client.request(path), count)
+        self._store_section("eee", confirmed)
+        return confirmed
 
     async def async_clear_counters(self, ports: Collection[int]) -> None:
         """Request clearing of the counters; the effect is not assumed."""

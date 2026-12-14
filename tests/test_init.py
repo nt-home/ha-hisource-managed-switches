@@ -211,7 +211,7 @@ async def test_key_store_removed_with_last_entry(
 async def test_integration_disabled_diagnostics_are_enabled_on_setup(
     hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
 ) -> None:
-    """MAC address and jumbo MTU entities disabled by 0.6 are switched on."""
+    """MAC address and button entities disabled by 0.6 are switched on."""
     from homeassistant.helpers import entity_registry as er
 
     mock_entry.add_to_hass(hass)
@@ -219,7 +219,7 @@ async def test_integration_disabled_diagnostics_are_enabled_on_setup(
     user_disabled = registry.async_get_or_create(
         "sensor",
         DOMAIN,
-        f"{MAC}_jumbo_mtu",
+        f"{MAC}_serial_number",
         config_entry=mock_entry,
         disabled_by=er.RegistryEntryDisabler.USER,
     )
@@ -262,3 +262,35 @@ async def test_unreadable_secret_does_not_block_key_maintenance_of_others(
         await _setup(hass, mock_entry)
     assert mock_entry.state is ConfigEntryState.LOADED
     assert "audit event=key_rotation outcome=failure" in caplog.text
+
+
+async def test_read_only_entities_replaced_by_controls_are_removed(
+    hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
+) -> None:
+    """Old diagnostics of Loop Prevention, Jumbo Frame, EEE and MTU are pruned."""
+    from homeassistant.helpers import entity_registry as er
+
+    mock_entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    stale = [
+        registry.async_get_or_create(
+            platform, DOMAIN, f"{MAC}{suffix}", config_entry=mock_entry
+        ).entity_id
+        for platform, suffix in (
+            ("binary_sensor", "_loop_prevention"),
+            ("binary_sensor", "_jumbo_frame"),
+            ("binary_sensor", "_port3_port_eee"),
+            ("sensor", "_jumbo_mtu"),
+        )
+    ]
+    kept = registry.async_get_or_create(
+        "binary_sensor", DOMAIN, f"{MAC}_port_isolate", config_entry=mock_entry
+    ).entity_id
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    assert all(registry.async_get(entity_id) is None for entity_id in stale)
+    assert registry.async_get(kept) is not None
+    # The controls that replace them keep the same unique ids on their platforms.
+    assert registry.async_get_entity_id("switch", DOMAIN, f"{MAC}_loop_prevention")
+    assert registry.async_get_entity_id("select", DOMAIN, f"{MAC}_jumbo_mtu")
+    assert registry.async_get_entity_id("switch", DOMAIN, f"{MAC}_port3_port_eee")

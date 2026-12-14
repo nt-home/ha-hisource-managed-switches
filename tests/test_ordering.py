@@ -17,7 +17,8 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
-# Controls: ports first, then device actions (no Configuration card).
+# Controls: ports first, then device actions. Entities with the config category
+# form the Configuration card instead.
 CONTROLS = ("switch", "button")
 # Cards the device page builds from the entity category.
 GROUP_ORDER = ("Device", "Feature", "Network", "Port")
@@ -43,7 +44,9 @@ async def names(
     cards: dict[str, list[tuple[str, str | None]]] = {}
     for entry in er.async_entries_for_config_entry(registry, mock_entry.entry_id):
         state_name = entry.name or entry.original_name or ""
-        if entry.domain in CONTROLS:
+        if entry.entity_category is EntityCategory.CONFIG:
+            card = "configuration"
+        elif entry.domain in CONTROLS:
             card = "controls"
         elif entry.entity_category is EntityCategory.DIAGNOSTIC:
             card = "diagnostic"
@@ -56,11 +59,17 @@ async def names(
     }
 
 
-async def test_no_configuration_card(
+async def test_configuration_card_lists_the_switchable_features(
     names: dict[str, list[tuple[str, str | None]]],
 ) -> None:
-    """The maintenance buttons live in Controls, so there is no Configuration card."""
-    assert set(names) == {"controls", "sensors", "diagnostic"}
+    """Features come first, then the per-port EEE switches; buttons stay in Controls."""
+    assert set(names) == {"controls", "configuration", "sensors", "diagnostic"}
+    assert [n for n, _ in names["configuration"]] == [
+        "Feature jumbo frame",
+        "Feature jumbo frame MTU",
+        "Feature loop prevention",
+        *(f"Port {n} EEE" for n in range(1, 6)),
+    ]
     controls = [n for n, _ in names["controls"]]
     assert "Reboot" in controls
     assert "Purge counters" in controls
@@ -111,4 +120,4 @@ async def test_online_since_is_a_device_diagnostic(
     assert "Connection" not in diagnostic
     assert "Availability" not in diagnostic
     assert "Network MAC address" in diagnostic
-    assert "Feature jumbo frame MTU" in diagnostic
+    assert "Feature jumbo frame MTU" not in diagnostic  # a control now

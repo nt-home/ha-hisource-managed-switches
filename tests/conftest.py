@@ -20,9 +20,12 @@ from custom_components.ha_hisource_managed_switches.domain.models import (
     ClientEntry,
     ConnectionSettings,
     DeviceIdentity,
+    JumboFrame,
+    LoopPrevention,
     PortCounters,
     PortData,
     Snapshot,
+    SystemSettings,
 )
 
 MAC = "aa:bb:cc:dd:ee:ff"
@@ -53,6 +56,8 @@ def make_snapshot(
     link: tuple[int, ...] = (1, 1, 1, 0, 1),
     admin: tuple[int, ...] = (1, 1, 1, 0, 1),
     clients: tuple[ClientEntry, ...] | None = None,
+    system: SystemSettings | None = None,
+    eee: tuple[bool | None, ...] = (None,) * 5,
 ) -> Snapshot:
     """Return a five port snapshot like the reference unit."""
     speeds = (3, 3, 2, 1, 3)
@@ -65,10 +70,16 @@ def make_snapshot(
             duplex_code=1,
             flow_control_on=False,
             counters=PortCounters(1000 * (i + 1), 2000 * (i + 1), i + 1, i + 2),
+            eee_enabled=eee[i],
         )
         for i in range(5)
     )
-    return Snapshot(identity=IDENTITY, ports=ports, clients=clients)
+    return Snapshot(
+        identity=IDENTITY,
+        ports=ports,
+        clients=clients,
+        system=system or SystemSettings(),
+    )
 
 
 @pytest.fixture
@@ -80,6 +91,11 @@ def fake_port() -> MagicMock:
     port.async_set_ports_enabled = AsyncMock(
         return_value=(True, True, True, True, True)
     )
+    port.async_set_loop_prevention = AsyncMock(
+        return_value=LoopPrevention(False, "00:00", (0,) * 5)
+    )
+    port.async_set_jumbo_frame = AsyncMock(return_value=JumboFrame(True, 12))
+    port.async_set_eee = AsyncMock(return_value=(False, True, True, True, True))
     port.async_clear_counters = AsyncMock()
     port.async_reboot = AsyncMock()
     port.async_close = AsyncMock()

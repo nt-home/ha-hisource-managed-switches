@@ -26,6 +26,8 @@ _PORT_MESSAGES: dict[str, str] = {
     "port_speed_changed": "port {port} link speed changed to {new}",
     "port_loop_detected": "port {port} detected a network loop",
     "port_loop_cleared": "port {port} network loop cleared",
+    "port_eee_enabled": "port {port} EEE was enabled",
+    "port_eee_disabled": "port {port} EEE was disabled",
     "client_joined": "{client} connected on port {port}",
     "client_left": "{client} disconnected from port {port}",
 }
@@ -42,6 +44,11 @@ _DEVICE_MESSAGES: dict[str, str] = {
     "authentication_failed": "sign-in failed",
     "uplink_changed": "uplink port changed from port {previous} to port {new}",
     "node_reboot_failed": "did not reboot (no sign of a reboot was seen)",
+    "loop_prevention_enabled": "loop prevention was enabled",
+    "loop_prevention_disabled": "loop prevention was disabled",
+    "jumbo_frame_enabled": "jumbo frame was enabled",
+    "jumbo_frame_disabled": "jumbo frame was disabled",
+    "jumbo_mtu_changed": "jumbo frame MTU changed from {previous} kB to {new} kB",
 }
 
 

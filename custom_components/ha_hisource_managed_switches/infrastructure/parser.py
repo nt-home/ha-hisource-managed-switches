@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..domain.errors import ParseError
 from ..domain.models import (
+    JUMBO_MTU_KB,
     ClientEntry,
     DeviceIdentity,
     JumboFrame,
@@ -43,8 +44,6 @@ _CLIENT_ROW_RE = re.compile(
 VAR_SYSTEM_INFO = "data_info"
 VAR_PORT_SETTINGS = "all_info"
 MAX_RATE = 10**9
-# Jumbo Frame option codes of cfg_JumboFrame.html and their MTU in kilobytes.
-JUMBO_MTU_KB = {2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 12, 11: 15}
 # ``vlanState`` of the VLAN pages: 1 port-based, 2 802.1Q, 3 neither = Port Isolate.
 VLAN_MODES = {1: "port_based", 2: "vlan_802_1q", 3: "port_isolate"}
 
@@ -314,6 +313,15 @@ def _ints(body: str, name: str, count: int) -> tuple[int, ...]:
     return _int_list({name: values}, name, count)
 
 
+def _optional_flag(body: str, name: str) -> bool | None:
+    """Return a 0/1 page flag, or None when this firmware does not define it."""
+    try:
+        value = parse_inline_int(body, name)
+    except ParseError:
+        return None
+    return _flag(value, name)
+
+
 _TIME_RE = re.compile(r"^\d{2}:\d{2}$")
 
 
@@ -330,6 +338,7 @@ def parse_loop_prevention(body: str, count: int) -> LoopPrevention:
         enabled=_flag(enabled[0], "lpEn"),
         recovery_time=time_text,
         port_states=_ints(body, "portState", count),
+        stp_enabled=_optional_flag(body, "stpEn"),
     )
 
 

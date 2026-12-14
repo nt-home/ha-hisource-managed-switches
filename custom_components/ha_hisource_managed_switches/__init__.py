@@ -110,6 +110,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> 
     sync_certificate_changed_issue(hass, entry, raised=False)
     _enable_default_entities(hass, entry, identity.mac)
     _prune_client_entities(hass, entry)
+    _prune_replaced_entities(hass, entry)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     _apply_initial_area(hass, entry, identity.mac)
 
@@ -117,7 +118,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> 
 # Diagnostics that used to be disabled by default and are now enabled by default.
 _ENABLED_BY_DEFAULT: tuple[tuple[str, str], ...] = (
     ("sensor", "mac_address"),
-    ("sensor", "jumbo_mtu"),
     ("button", "clear_counters"),
     ("button", "reboot"),
 )
@@ -147,6 +147,28 @@ def _prune_client_entities(hass: HomeAssistant, entry: HiSourceConfigEntry) -> N
             and (not events_on)
             or item.domain == "device_tracker"
             and not track_on
+        ):
+            registry.async_remove(item.entity_id)
+
+
+# Read-only diagnostics that became controls in the Configuration card: platform and
+# unique id key. The control keeps the key on another platform, so the old entry
+# must go, or it would stay behind as a dead entity.
+_REPLACED_BY_CONTROLS: tuple[tuple[str, str], ...] = (
+    ("binary_sensor", "loop_prevention"),
+    ("binary_sensor", "jumbo_frame"),
+    ("binary_sensor", "port_eee"),
+    ("sensor", "jumbo_mtu"),
+)
+
+
+def _prune_replaced_entities(hass: HomeAssistant, entry: HiSourceConfigEntry) -> None:
+    """Remove the read-only entities that a switch or select now replaces."""
+    registry = er.async_get(hass)
+    for item in er.async_entries_for_config_entry(registry, entry.entry_id):
+        if any(
+            item.domain == platform and item.unique_id.endswith(f"_{key}")
+            for platform, key in _REPLACED_BY_CONTROLS
         ):
             registry.async_remove(item.entity_id)
 

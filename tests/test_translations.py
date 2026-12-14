@@ -104,6 +104,7 @@ async def test_registered_entities_translated(
         "binary_sensor",
         "button",
         "event",
+        "select",
         "sensor",
         "switch",
     }

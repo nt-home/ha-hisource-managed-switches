@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.0] - 2026-12-14
+
+### Added
+
+- Added a Configuration card with `switch` entities for Feature loop prevention and Feature jumbo frame, a `select` entity for Feature jumbo frame MTU (2 to 9, 12 and 15 kB) and a `switch` per port for EEE, all administrator only and audit logged (`switch.py`, new `select.py`, `PLATFORMS`)
+- Added the adapter writes `loop_prevention_set.cgi`, `jumboframeSet.cgi` and `eeeSet.cgi`, each reading the page first, skipping a write that changes nothing and confirming the result by reading the page again (`infrastructure/adapter.py`)
+- Added the events `loop_prevention_enabled`, `loop_prevention_disabled`, `jumbo_frame_enabled`, `jumbo_frame_disabled` and `jumbo_mtu_changed` on the device event entity and `port_eee_enabled` and `port_eee_disabled` on the port event entities, also fired on the bus and shown in the logbook, including changes made on the switch's own web page
+- Added the `feature_conflict` and `jumbo_frame_off` translated errors and the `FeatureConflictError` domain error
+- Added tests for the new writes against the emulator, the coordinator, the entities, the events, the logbook and the registry clean-up, and documented the verified endpoints in `docs/instructions/switch.interaction.instructions.md` (section 4.2a)
+
+### Changed
+
+- **Breaking:** Replaced the read-only diagnostics Feature loop prevention, Feature jumbo frame, Port N EEE (`binary_sensor`) and Feature jumbo frame MTU (`sensor`) with the new controls; the old registry entries are removed when the switch loads, so automations must use the new `switch` and `select` entities
+- Changed Loop Prevention so that it is refused while spanning tree is on, as the switch's own page refuses it
+- Changed the port switches to share the error handling of the new controls through `HiSourceEntity.async_run_command`
+- Changed `docs/requirements/product.requirements.instructions.md` (PRQ-ENT-05, 09, 11 and 12) and the README for the Configuration card
+- Changed the version to 1.5.0 in `manifest.json` and `pyproject.toml`
+
 ## [1.4.2] - 2026-12-14
 
 ### Added
@@ -333,7 +351,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.2...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.0...HEAD
+[1.5.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.3.0...v1.4.0

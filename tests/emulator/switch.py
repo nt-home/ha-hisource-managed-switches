@@ -42,6 +42,9 @@ PROTECTED_PATHS = (
     "/freshdynamicmac.cgi",
     "/dynamicmacentry.xml",
     "/reboot.cgi",
+    "/loop_prevention_set.cgi",
+    "/jumboframeSet.cgi",
+    "/eeeSet.cgi",
     "/logout.cgi",
 )
 
@@ -75,6 +78,7 @@ class SwitchEmulator:
     eee_bits: int = 0x1F
     loop_enabled: int = 1
     loop_states: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
+    stp: int = 0
     vlan_state: int = 3
     jumbo: tuple[int, int] = (1, 9)
     ingress: list[int] = field(default_factory=lambda: [0, 0, 0, 0, 0])
@@ -171,7 +175,8 @@ class SwitchEmulator:
             "/vlan_PortBased.html": f"var vlanState = {self.vlan_state};",
             "/cfg_LoopPreventionRpm.html": (
                 f'var lpEn = [{self.loop_enabled}];var recTime = ["00:00"];'
-                f"var portState = {arr(self.loop_states)[:-1]},];var stpEn = 0;"
+                f"var portState = {arr(self.loop_states)[:-1]},];"
+                f"var stpEn = {self.stp};"
             ),
             "/cfg_EEEConfig.html": (
                 f"var eeeinfo_ds = {{ portNum:{len(self.state)}, "
@@ -319,6 +324,8 @@ class SwitchEmulator:
             return "1;0; ;"
         if path == "/dynamicmacentry.xml":
             return self.mac_table()
+        if path in ("/loop_prevention_set.cgi", "/jumboframeSet.cgi", "/eeeSet.cgi"):
+            return self._write_feature(request)
         if path == "/clear_mib_counter.cgi":
             return "0,0,0,0,0,;0,0,0,0,0,;0,0,0,0,0,;0,0,0,0,0,"
         if path == "/reboot.cgi":
@@ -337,6 +344,22 @@ class SwitchEmulator:
                 if "flowcontrol" in query:
                     self.flow[index] = int(query["flowcontrol"])
         return self.port_settings()
+
+    def _write_feature(self, request: web.Request) -> str:
+        """Apply a feature write like the switch: the answer is not the page."""
+        query = request.query
+        if request.path == "/loop_prevention_set.cgi":
+            if int(query["lpEn"]) == 1 and self.stp:
+                return "<html>refused</html>"
+            self.loop_enabled = int(query["lpEn"])
+        elif request.path == "/jumboframeSet.cgi":
+            self.jumbo = (int(query["jumboframe_en"]), int(query["mtu_size"]))
+        else:
+            bits = int(query["portBit"])
+            self.eee_bits = (
+                self.eee_bits | bits if query["state"] == "1" else self.eee_bits & ~bits
+            )
+        return "<html>ok</html>"
 
     def make_app(self) -> web.Application:
         """Build the aiohttp application."""

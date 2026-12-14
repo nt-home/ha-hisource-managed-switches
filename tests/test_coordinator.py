@@ -36,6 +36,11 @@ from custom_components.ha_hisource_managed_switches.domain.errors import (
     ProtectedPortError,
     RebootPendingError,
 )
+from custom_components.ha_hisource_managed_switches.domain.models import (
+    JumboFrame,
+    LoopPrevention,
+    SystemSettings,
+)
 
 from .conftest import make_snapshot
 
@@ -730,3 +735,125 @@ async def test_waiting_reboot_times_out(coordinator: HiSourceCoordinator) -> Non
     assert err.value.translation_key == "reboot_wait_timeout"
     assert err.value.translation_placeholders == {"seconds": "0"}
     assert coordinator._reboot_waiters == []  # noqa: SLF001
+
+
+# --------------------------------------------------------------- feature writes
+SYSTEM_ON = SystemSettings(
+    loop_prevention=True, jumbo_enabled=True, jumbo_mtu_kb=9, loop_recovery_time="00:00"
+)
+
+
+@pytest.fixture
+async def configured(
+    hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
+) -> HiSourceCoordinator:
+    """A coordinator whose snapshot has every System Config feature read."""
+    mock_adapter.async_fetch.return_value = make_snapshot(
+        system=SYSTEM_ON, eee=(True,) * 5
+    )
+    return await _setup(hass, mock_entry)
+
+
+async def test_loop_prevention_change_is_published_with_an_event(
+    configured: HiSourceCoordinator,
+    fake_port: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The confirmed value replaces the snapshot, fires the event and is audited."""
+    caplog.set_level(logging.INFO, logger=AUDIT)
+    received: Events = []
+    configured.async_add_event_listener(
+        lambda port, kind, data: received.append((port, kind, data))
+    )
+    fake_port.async_set_loop_prevention.return_value = LoopPrevention(
+        False, "00:00", (0,) * 5
+    )
+    await configured.async_set_loop_prevention(enabled=False, user_id="u-1")
+    fake_port.async_set_loop_prevention.assert_awaited_once_with(enabled=False)
+    assert configured.data.system.loop_prevention is False
+    assert _kinds(received) == [(0, "loop_prevention_disabled")]
+    assert received[0][2]["previous"] == "enabled"
+    entry = configured.config_entry.entry_id
+    assert f"event=loop_prevention_change outcome=success entry={entry}" in caplog.text
+    assert "user=u-1" in caplog.text
+
+
+async def test_jumbo_frame_change_is_published_with_events(
+    configured: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A size change and an off switch each report, and the snapshot follows."""
+    received: Events = []
+    configured.async_add_event_listener(
+        lambda port, kind, data: received.append((port, kind, data))
+    )
+    fake_port.async_set_jumbo_frame.return_value = JumboFrame(True, 15)
+    await configured.async_set_jumbo_frame(enabled=True, mtu_kb=15)
+    fake_port.async_set_jumbo_frame.assert_awaited_once_with(enabled=True, mtu_kb=15)
+    assert configured.data.system.jumbo_mtu_kb == 15
+    fake_port.async_set_jumbo_frame.return_value = JumboFrame(False, None)
+    await configured.async_set_jumbo_frame(enabled=False)
+    assert configured.data.system.jumbo_enabled is False
+    assert _kinds(received) == [(0, "jumbo_mtu_changed"), (0, "jumbo_frame_disabled")]
+    assert received[0][2]["new"] == "15"
+
+
+async def test_eee_change_is_published_for_its_port(
+    configured: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """Only the confirmed port states change, and the port event fires."""
+    received: Events = []
+    configured.async_add_event_listener(
+        lambda port, kind, data: received.append((port, kind, data))
+    )
+    await configured.async_set_port_eee(1, enabled=False)
+    fake_port.async_set_eee.assert_awaited_once_with([1], enabled=False)
+    assert [p.eee_enabled for p in configured.data.ports] == [
+        False,
+        True,
+        True,
+        True,
+        True,
+    ]
+    assert _kinds(received) == [(1, "port_eee_disabled")]
+
+
+async def test_eee_with_fewer_confirmed_ports_keeps_the_others(
+    configured: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A short answer never invents state for ports it did not report."""
+    fake_port.async_set_eee.return_value = (False, False)
+    await configured.async_set_port_eee(1, enabled=False)
+    assert [p.eee_enabled for p in configured.data.ports] == [
+        False,
+        False,
+        True,
+        True,
+        True,
+    ]
+
+
+@pytest.mark.parametrize(
+    ("method", "kwargs", "mock"),
+    [
+        ("async_set_loop_prevention", {"enabled": True}, "async_set_loop_prevention"),
+        ("async_set_jumbo_frame", {"enabled": True}, "async_set_jumbo_frame"),
+        ("async_set_port_eee", {"port": 1, "enabled": True}, "async_set_eee"),
+    ],
+)
+async def test_feature_write_failures_are_audited_and_leave_the_snapshot(
+    configured: HiSourceCoordinator,
+    fake_port: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+    method: str,
+    kwargs: dict[str, Any],
+    mock: str,
+) -> None:
+    """A failed write raises, is audited as a failure and publishes nothing."""
+    caplog.set_level(logging.INFO, logger=AUDIT)
+    before = configured.data
+    getattr(fake_port, mock).side_effect = CannotConnectError
+    with pytest.raises(CannotConnectError):
+        await getattr(configured, method)(user_id="u-9", **kwargs)
+    assert "outcome=failure" in caplog.text
+    assert "user=u-9" in caplog.text
+    assert configured.data is before

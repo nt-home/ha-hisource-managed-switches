@@ -98,3 +98,26 @@ async def test_one_entity_per_detected_port(
         if s.entity_id.endswith("_link")
     ]
     assert len(ids) == 3
+
+
+async def test_port_flag_without_its_port_has_no_value(
+    hass: HomeAssistant, loaded: MockConfigEntry
+) -> None:
+    """A flag of a port that left the snapshot is unknown and has no attributes."""
+    from dataclasses import replace
+
+    from custom_components.ha_hisource_managed_switches.binary_sensor import (
+        PortFlagDescription,
+        PortFlagSensor,
+    )
+
+    coordinator = loaded.runtime_data
+    description = PortFlagDescription(key="port_flag_probe", value_fn=lambda p: True)
+    sensor = PortFlagSensor(coordinator, description, 5)
+    assert sensor.is_on is True
+    assert sensor.extra_state_attributes is None  # no attribute function
+    coordinator.async_set_updated_data(
+        replace(coordinator.data, ports=coordinator.data.ports[:2])
+    )
+    assert sensor.is_on is None
+    assert sensor.extra_state_attributes is None

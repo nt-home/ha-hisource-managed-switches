@@ -36,7 +36,8 @@ async def test_full_lifecycle(hass: HomeAssistant, fake_port: MagicMock) -> None
     assert entry.title == "HiSource AN8855 0001"
     assert PASSWORD not in repr(entry.data)
 
-    assert len(hass.states.async_all("switch")) == 5
+    # Per port: enabled and EEE; per switch: loop prevention and jumbo frame.
+    assert len(hass.states.async_all("switch")) == 5 + 5 + 2
     links = [
         s
         for s in hass.states.async_all("binary_sensor")

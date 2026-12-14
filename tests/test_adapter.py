@@ -12,6 +12,7 @@ import pytest
 from aiohttp.test_utils import TestServer
 
 from custom_components.ha_hisource_managed_switches.domain.errors import (
+    FeatureConflictError,
     InvalidInputError,
     ParseError,
 )
@@ -307,3 +308,148 @@ async def test_reboot_fails_when_the_switch_is_not_reachable_beforehand() -> Non
     with pytest.raises(CannotConnectError):
         await HiSourceAdapter(client).async_reboot()
     assert client.request.await_count == 1
+
+
+# --------------------------------------------------------------- feature writes
+async def test_loop_prevention_off_and_on_are_confirmed_by_a_reread(rig: Rig) -> None:
+    """The write carries only ``lpEn`` and the page is read again to confirm it."""
+    adapter, emu = rig
+    off = await adapter.async_set_loop_prevention(enabled=False)
+    assert (off.enabled, emu.loop_enabled) == (False, 0)
+    (write,) = emu.calls("/loop_prevention_set.cgi")
+    assert write.query == {"lpEn": "0"}
+    paths = emu.paths()
+    assert paths[-1] == "/cfg_LoopPreventionRpm.html"
+    assert paths.index("/loop_prevention_set.cgi") < len(paths) - 1
+    on = await adapter.async_set_loop_prevention(enabled=True)
+    assert (on.enabled, emu.loop_enabled) == (True, 1)
+
+
+async def test_loop_prevention_unchanged_sends_no_write(rig: Rig) -> None:
+    """Asking for the state the switch already has never writes."""
+    adapter, emu = rig
+    result = await adapter.async_set_loop_prevention(enabled=True)
+    assert result.enabled is True
+    assert emu.calls("/loop_prevention_set.cgi") == []
+
+
+async def test_loop_prevention_refused_while_spanning_tree_is_on(rig: Rig) -> None:
+    """The switch ignores the request with STP on, so it is reported, not sent."""
+    adapter, emu = rig
+    emu.loop_enabled = 0
+    emu.stp = 1
+    with pytest.raises(FeatureConflictError):
+        await adapter.async_set_loop_prevention(enabled=True)
+    assert emu.calls("/loop_prevention_set.cgi") == []
+    # Turning it off is always allowed.
+    emu.loop_enabled = 1
+    await adapter.async_set_loop_prevention(enabled=False)
+    assert emu.loop_enabled == 0
+
+
+async def test_loop_prevention_a_malformed_reread_fails_closed(rig: Rig) -> None:
+    """A confirmation page that cannot be parsed is an error, never a guess."""
+    adapter, emu = rig
+    emu.overrides["/cfg_LoopPreventionRpm.html"] = "<html>garbage</html>"
+    with pytest.raises(ParseError):
+        await adapter.async_set_loop_prevention(enabled=False)
+    assert emu.calls("/loop_prevention_set.cgi") == []
+
+
+async def test_jumbo_off_sends_size_zero_and_on_restores_the_last_size(
+    rig: Rig,
+) -> None:
+    """Off sends ``mtu_size=0``; on again reuses the size seen before it went off."""
+    adapter, emu = rig
+    emu.jumbo = (1, 11)
+    off = await adapter.async_set_jumbo_frame(enabled=False)
+    assert (off.enabled, off.mtu_kb) == (False, None)
+    assert emu.calls("/jumboframeSet.cgi")[0].query == {
+        "jumboframe_en": "0",
+        "mtu_size": "0",
+    }
+    assert emu.jumbo == (0, 0)
+    on = await adapter.async_set_jumbo_frame(enabled=True)
+    assert (on.enabled, on.mtu_kb) == (True, 15)
+    assert emu.calls("/jumboframeSet.cgi")[1].query == {
+        "jumboframe_en": "1",
+        "mtu_size": "11",
+    }
+
+
+async def test_jumbo_on_without_history_uses_the_default_size(rig: Rig) -> None:
+    """A switch that never showed a size gets 9 kB."""
+    adapter, emu = rig
+    emu.jumbo = (0, 0)
+    result = await adapter.async_set_jumbo_frame(enabled=True)
+    assert result.mtu_kb == 9
+    assert emu.calls("/jumboframeSet.cgi")[0].query["mtu_size"] == "9"
+
+
+@pytest.mark.parametrize(("kb", "code"), [(2, "2"), (12, "10"), (15, "11")])
+async def test_jumbo_size_change_uses_the_option_code(
+    rig: Rig, kb: int, code: str
+) -> None:
+    """The size in kilobytes maps to the option code of the web UI."""
+    adapter, emu = rig
+    result = await adapter.async_set_jumbo_frame(enabled=True, mtu_kb=kb)
+    assert result.mtu_kb == kb
+    assert emu.calls("/jumboframeSet.cgi")[0].query["mtu_size"] == code
+
+
+async def test_jumbo_unchanged_sends_no_write(rig: Rig) -> None:
+    """Same state and size, or already off, never writes."""
+    adapter, emu = rig
+    await adapter.async_set_jumbo_frame(enabled=True, mtu_kb=9)
+    emu.jumbo = (0, 0)
+    await adapter.async_set_jumbo_frame(enabled=False)
+    assert emu.calls("/jumboframeSet.cgi") == []
+
+
+@pytest.mark.parametrize("kb", [0, 1, 10, 16, -3])
+async def test_jumbo_invalid_size_never_writes(rig: Rig, kb: int) -> None:
+    """Only the sizes of the switch's own list are accepted."""
+    adapter, emu = rig
+    with pytest.raises(InvalidInputError):
+        await adapter.async_set_jumbo_frame(enabled=True, mtu_kb=kb)
+    assert emu.requests == []
+
+
+async def test_eee_sends_only_the_ports_that_change(rig: Rig) -> None:
+    """Ports already in the wanted state are left out of ``portBit``."""
+    adapter, emu = rig
+    result = await adapter.async_set_eee([1, 2], enabled=False)
+    assert result == (False, False, True, True, True)
+    (write,) = emu.calls("/eeeSet.cgi")
+    assert write.query == {"state": "0", "portBit": "3"}
+    again = await adapter.async_set_eee([2, 3], enabled=False)
+    assert again == (False, False, False, True, True)
+    assert emu.calls("/eeeSet.cgi")[1].query["portBit"] == "4"
+    back = await adapter.async_set_eee([1], enabled=True)
+    assert back == (True, False, False, True, True)
+    assert emu.calls("/eeeSet.cgi")[2].query == {"state": "1", "portBit": "1"}
+
+
+async def test_eee_unchanged_or_invalid_port_never_writes(rig: Rig) -> None:
+    """Nothing to change is no write; a bad port is refused before any write."""
+    adapter, emu = rig
+    assert await adapter.async_set_eee([3], enabled=True) == (True,) * 5
+    assert emu.calls("/eeeSet.cgi") == []
+    with pytest.raises(InvalidInputError):
+        await adapter.async_set_eee([6], enabled=False)
+    assert emu.calls("/eeeSet.cgi") == []
+
+
+async def test_confirmed_writes_feed_the_next_snapshot(rig: Rig) -> None:
+    """A confirmed write is what the following refresh reports, with no re-read."""
+    adapter, emu = rig
+    await adapter.async_fetch()
+    await adapter.async_set_loop_prevention(enabled=False)
+    await adapter.async_set_jumbo_frame(enabled=True, mtu_kb=4)
+    await adapter.async_set_eee([5], enabled=False)
+    emu.requests.clear()
+    snapshot = await adapter.async_fetch()
+    assert snapshot.system.loop_prevention is False
+    assert (snapshot.system.jumbo_enabled, snapshot.system.jumbo_mtu_kb) == (True, 4)
+    assert snapshot.ports[4].eee_enabled is False
+    assert "/cfg_JumboFrame.html" not in emu.paths()

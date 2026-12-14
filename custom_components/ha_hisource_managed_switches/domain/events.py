@@ -54,10 +54,57 @@ def diff_snapshots(previous: Snapshot, current: Snapshot) -> list[PortEvent]:
                 )
             elif loop_before == LOOP and loop_now != LOOP:
                 events.append(PortEvent(port.number, "port_loop_cleared", "loop", "ok"))
+        eee_before, eee_now = before.eee_enabled, port.eee_enabled
+        if eee_before is not None and eee_now is not None and eee_before != eee_now:
+            events.append(
+                PortEvent(
+                    port.number,
+                    "port_eee_enabled" if eee_now else "port_eee_disabled",
+                    "enabled" if eee_before else "disabled",
+                    "enabled" if eee_now else "disabled",
+                )
+            )
+    events.extend(_diff_features(previous, current))
     # Device level change (port 0), the same way ha-linksys-velop reports firmware.
     old_fw, new_fw = previous.identity.firmware, current.identity.firmware
     if old_fw and new_fw and old_fw != new_fw:
         events.append(PortEvent(0, "node_firmware_updated", old_fw, new_fw))
+    return events
+
+
+def _diff_features(previous: Snapshot, current: Snapshot) -> list[PortEvent]:
+    """Return device level (port 0) events for the switchable switch features.
+
+    A value that is unknown on either side (its page was not read yet) is skipped,
+    so the first read never reports a change. Changes made on the switch's own web
+    UI are reported the same way as changes made from Home Assistant.
+    """
+    old, new = previous.system, current.system
+    events: list[PortEvent] = []
+    for before, now, name in (
+        (old.loop_prevention, new.loop_prevention, "loop_prevention"),
+        (old.jumbo_enabled, new.jumbo_enabled, "jumbo_frame"),
+    ):
+        if before is not None and now is not None and before != now:
+            state = "enabled" if now else "disabled"
+            events.append(
+                PortEvent(
+                    0,
+                    f"{name}_{state}",
+                    "enabled" if before else "disabled",
+                    state,
+                )
+            )
+    if (
+        old.jumbo_mtu_kb is not None
+        and new.jumbo_mtu_kb is not None
+        and old.jumbo_mtu_kb != new.jumbo_mtu_kb
+    ):
+        events.append(
+            PortEvent(
+                0, "jumbo_mtu_changed", str(old.jumbo_mtu_kb), str(new.jumbo_mtu_kb)
+            )
+        )
     return events
 
 

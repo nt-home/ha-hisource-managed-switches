@@ -10,6 +10,7 @@ PLATFORMS: list[Platform] = [
     Platform.BUTTON,
     Platform.DEVICE_TRACKER,
     Platform.EVENT,
+    Platform.SELECT,
     Platform.SENSOR,
     Platform.SWITCH,
 ]
@@ -84,6 +85,8 @@ PORT_EVENT_TYPES = [
     "port_speed_changed",
     "port_loop_detected",
     "port_loop_cleared",
+    "port_eee_enabled",
+    "port_eee_disabled",
 ]
 # Client activity, with the names ha-linksys-velop uses for the same events.
 CLIENT_EVENT_TYPES = ["client_joined", "client_left"]
@@ -101,6 +104,11 @@ DEVICE_EVENT_TYPES = [
     "authentication_failed",
     "uplink_changed",
     "node_reboot_failed",
+    "loop_prevention_enabled",
+    "loop_prevention_disabled",
+    "jumbo_frame_enabled",
+    "jumbo_frame_disabled",
+    "jumbo_mtu_changed",
 ]
 
 CONNECTION_STATES = ["connected", "disconnected"]
