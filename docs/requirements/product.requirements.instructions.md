@@ -91,7 +91,7 @@ Every objective below is S.M.A.R.T.: specific, measurable against a stated metri
 | UO-2 | I place the switch in the right room         | Area chosen from a dropdown in the same flow; device appears in that area                           | 1.0.0      | Home Administrator |
 | UO-3 | I trust my password is safe                  | Password, address and port never appear in readable form in stored files, logs or diagnostics       | 0.1.0      | Home Administrator |
 | UO-4 | I turn a port off or on from Home Assistant  | Port state change confirmed in the entity within 5 seconds                                          | 1.0.0      | Home Administrator |
-| UO-5 | I automate a reboot or a port action        | Event entities and button actions selectable in the automation editor                               | 1.0.0      | Automation Author  |
+| UO-5 | I automate a reboot or a port action         | Event entities and button actions selectable in the automation editor                               | 1.0.0      | Automation Author  |
 | UO-6 | I see when a cable or device goes up or down | Link state visible in the entity within one refresh interval                                        | 1.0.0      | Household Member   |
 | UO-7 | I change the address or password later       | Reconfigure and reauthentication complete without removing the device                               | 1.0.0      | Home Administrator |
 
@@ -103,12 +103,12 @@ Key insights that shaped the requirements: the device serialises requests and li
 
 ### Market Segmentation
 
-| Segment                          | Definition                                                              | Size    | Needs                                         | Priority | Rationale                                                                                       |
-| -------------------------------- | ----------------------------------------------------------------------- | ------- | --------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------- |
+| Segment                          | Definition                                                              | Size    | Needs                                        | Priority | Rationale                                                                                       |
+| -------------------------------- | ----------------------------------------------------------------------- | ------- | -------------------------------------------- | -------- | ----------------------------------------------------------------------------------------------- |
 | Home-lab enthusiasts (beachhead) | Home Assistant users who run their own network gear and automate it     | Unknown | Port control, link status, reboot automation | 1        | Highest need and tolerance for early releases                                                   |
-| Smart-home households            | Home Assistant users with a switch behind the media or office equipment | Unknown | Visibility of link state, simple on and off   | 2        | Benefit from the area-assigned device                                                           |
-| Small offices                    | Up to about ten users with a few switches                               | Unknown | Reliability, security, audit trail            | 3        | Higher security expectations; may fall outside the household exemption (see Regulatory section) |
-| Integration contributors         | Developers who read or extend the code                                  | Unknown | Clear layers, tests, documentation            | 2        | Sustain the project                                                                             |
+| Smart-home households            | Home Assistant users with a switch behind the media or office equipment | Unknown | Visibility of link state, simple on and off  | 2        | Benefit from the area-assigned device                                                           |
+| Small offices                    | Up to about ten users with a few switches                               | Unknown | Reliability, security, audit trail           | 3        | Higher security expectations; may fall outside the household exemption (see Regulatory section) |
+| Integration contributors         | Developers who read or extend the code                                  | Unknown | Clear layers, tests, documentation           | 2        | Sustain the project                                                                             |
 
 The beachhead is the home-lab enthusiast who already runs Home Assistant and owns an S21-5G.
 

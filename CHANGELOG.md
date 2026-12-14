@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.1] - 2026-12-14
+
+### Added
+
+- Added [CLAUDE.md](CLAUDE.md), the shared working rules for AI coding agents on this integration
+- Added the topic rules in `.claude/rules/` (coding style, layers, async and event loop, security, testing, quality gates, release and versioning, and documentation), and `docs/rules/claude-rules-source-map.md`, which maps each rule to its source document
+- Added `docs/instructions/git-and-pull-request-management.instructions.md`
+- Added an Agent instructions section to `README.md` under Contributing
+
+### Changed
+
+- Changed the product requirements and the switch interaction instructions in `docs/`
+- Changed the version to 1.4.1 in `manifest.json` and `pyproject.toml`; no runtime code changed
+
 ## [1.4.0] - 2026-12-04
 
 ### Added
@@ -303,7 +317,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.1...HEAD
+[1.4.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.2.1...v1.3.0
 [1.2.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.2.0...v1.2.1

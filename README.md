@@ -298,6 +298,10 @@ automation:
 
 Contributions are welcome. Fork the [repository](https://github.com/nt-home/ha-hisource-managed-switches), create a branch, make your changes, and open a pull request. Run `pytest` to verify your changes before submitting.
 
+### Agent instructions
+
+The repository carries instructions for AI coding agents. [CLAUDE.md](CLAUDE.md) holds the shared working rules, and `.claude/rules/` holds the topic rules (coding style, layers, security, testing, quality gates, release and versioning) that apply to every change. The product documents in `docs/` define the behaviour; read the relevant one before changing code. Contributors who use an agent should follow the same rules.
+
 ## Tests
 
 ```sh
