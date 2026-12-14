@@ -178,6 +178,34 @@ async def test_bus_event_without_device_registry_entry(
             {"type": "port_loop_cleared", "port": 2},
             "HiSource switch port 2 network loop cleared",
         ),
+        (
+            {"type": "port_eee_enabled", "port": 3},
+            "HiSource switch port 3 EEE was enabled",
+        ),
+        (
+            {"type": "port_eee_disabled", "port": 3},
+            "HiSource switch port 3 EEE was disabled",
+        ),
+        (
+            {"type": "loop_prevention_disabled", "port": 0},
+            "HiSource switch loop prevention was disabled",
+        ),
+        (
+            {"type": "loop_prevention_enabled", "port": 0},
+            "HiSource switch loop prevention was enabled",
+        ),
+        (
+            {"type": "jumbo_frame_enabled", "port": 0},
+            "HiSource switch jumbo frame was enabled",
+        ),
+        (
+            {"type": "jumbo_frame_disabled", "port": 0},
+            "HiSource switch jumbo frame was disabled",
+        ),
+        (
+            {"type": "jumbo_mtu_changed", "port": 0, "previous": "9", "new": "15"},
+            "HiSource switch jumbo frame MTU changed from 9 kB to 15 kB",
+        ),
         ({"type": "something_new", "port": 1}, "HiSource switch something_new"),
         ({"type": "link_up", "port": "x"}, "HiSource switch link_up"),
     ],

@@ -3,14 +3,20 @@
     "switch": {
       "port_enabled": {
         "default": "mdi:ethernet"
+      },
+      "port_eee": {
+        "default": "mdi:leaf"
+      },
+      "loop_prevention": {
+        "default": "mdi:reload-alert"
+      },
+      "jumbo_frame": {
+        "default": "mdi:package-variant"
       }
     },
     "binary_sensor": {
       "port_link": {
         "default": "mdi:ethernet-cable"
-      },
-      "port_eee": {
-        "default": "mdi:leaf"
       },
       "port_storm_broadcast": {
         "default": "mdi:weather-lightning"
@@ -23,12 +29,6 @@
       },
       "port_isolate": {
         "default": "mdi:lan-disconnect"
-      },
-      "loop_prevention": {
-        "default": "mdi:reload-alert"
-      },
-      "jumbo_frame": {
-        "default": "mdi:package-variant"
       },
       "port_mirror": {
         "default": "mdi:content-copy"
@@ -104,9 +104,6 @@
       "loop_recovery_time": {
         "default": "mdi:timer-sand"
       },
-      "jumbo_mtu": {
-        "default": "mdi:package-variant"
-      },
       "mirror_sessions": {
         "default": "mdi:content-copy"
       },
@@ -146,6 +143,11 @@
       },
       "client_events": {
         "default": "mdi:account-switch"
+      }
+    },
+    "select": {
+      "jumbo_mtu": {
+        "default": "mdi:package-variant"
       }
     }
   },

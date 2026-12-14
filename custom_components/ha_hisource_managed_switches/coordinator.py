@@ -6,7 +6,7 @@ import asyncio
 import logging
 import random
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
@@ -378,6 +378,77 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             snapshot = replace(self.data, ports=ports_new)
             self._publish_events(snapshot)
             self.async_set_updated_data(snapshot)
+
+    async def _async_configure[T](
+        self, action: str, user_id: str | None, call: Callable[[], Awaitable[T]]
+    ) -> T:
+        """Run one configuration write under the operation lock, with audit records."""
+        entry_id = self.config_entry.entry_id
+        audit(action, "requested", entry_id, user_id)
+        try:
+            async with self._op_lock:
+                result = await call()
+        except DeviceError:
+            audit(action, "failure", entry_id, user_id)
+            raise
+        audit(action, "success", entry_id, user_id)
+        return result
+
+    def _publish_snapshot(self, snapshot: Snapshot) -> None:
+        """Publish a snapshot patched with a confirmed write and fire its events."""
+        self._publish_events(snapshot)
+        self.async_set_updated_data(snapshot)
+
+    async def async_set_loop_prevention(
+        self, *, enabled: bool, user_id: str | None = None
+    ) -> None:
+        """Turn Loop Prevention on or off and publish the confirmed setting."""
+        result = await self._async_configure(
+            "loop_prevention_change",
+            user_id,
+            lambda: self.client.async_set_loop_prevention(enabled=enabled),
+        )
+        system = replace(
+            self.data.system,
+            loop_prevention=result.enabled,
+            loop_recovery_time=result.recovery_time,
+        )
+        self._publish_snapshot(replace(self.data, system=system))
+
+    async def async_set_jumbo_frame(
+        self,
+        *,
+        enabled: bool,
+        mtu_kb: int | None = None,
+        user_id: str | None = None,
+    ) -> None:
+        """Turn Jumbo Frame on or off, or change its size, and publish the result."""
+        result = await self._async_configure(
+            "jumbo_frame_change",
+            user_id,
+            lambda: self.client.async_set_jumbo_frame(enabled=enabled, mtu_kb=mtu_kb),
+        )
+        system = replace(
+            self.data.system, jumbo_enabled=result.enabled, jumbo_mtu_kb=result.mtu_kb
+        )
+        self._publish_snapshot(replace(self.data, system=system))
+
+    async def async_set_port_eee(
+        self, port: int, *, enabled: bool, user_id: str | None = None
+    ) -> None:
+        """Enable or disable EEE on one port and publish the confirmed states."""
+        confirmed = await self._async_configure(
+            "port_eee_change",
+            user_id,
+            lambda: self.client.async_set_eee([port], enabled=enabled),
+        )
+        ports = tuple(
+            replace(p, eee_enabled=confirmed[p.number - 1])
+            if p.number <= len(confirmed)
+            else p
+            for p in self.data.ports
+        )
+        self._publish_snapshot(replace(self.data, ports=ports))
 
     async def async_clear_counters(self, user_id: str | None = None) -> None:
         """Ask the switch to clear all counters; never retried."""

@@ -7,7 +7,12 @@ from unittest.mock import MagicMock
 import pytest
 from homeassistant.components.switch import DOMAIN as SWITCH_DOMAIN
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.const import ATTR_ENTITY_ID, SERVICE_TURN_OFF, SERVICE_TURN_ON
+from homeassistant.const import (
+    ATTR_ENTITY_ID,
+    SERVICE_TURN_OFF,
+    SERVICE_TURN_ON,
+    EntityCategory,
+)
 from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import (
     HomeAssistantError,
@@ -23,6 +28,12 @@ from custom_components.ha_hisource_managed_switches.const import (
 )
 from custom_components.ha_hisource_managed_switches.domain.errors import (
     CannotConnectError,
+    FeatureConflictError,
+)
+from custom_components.ha_hisource_managed_switches.domain.models import (
+    JumboFrame,
+    LoopPrevention,
+    SystemSettings,
 )
 
 from .conftest import MAC, make_snapshot
@@ -175,3 +186,146 @@ async def test_port_removed_makes_unavailable(
     assert hass.states.get(SW5).state == "unavailable"  # type: ignore[union-attr]
     assert hass.states.get(SW1).state == "on"  # type: ignore[union-attr]
     assert DOMAIN in hass.config.components
+
+
+# ------------------------------------------------------ Configuration card switches
+LOOP = "switch.lab_switch_feature_loop_prevention"
+JUMBO = "switch.lab_switch_feature_jumbo_frame"
+EEE1 = "switch.lab_switch_port_1_eee"
+
+
+@pytest.fixture
+async def configured(
+    hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
+) -> MockConfigEntry:
+    """Set up with every System Config feature read (loop and jumbo on)."""
+    mock_adapter.async_fetch.return_value = make_snapshot(
+        system=SystemSettings(loop_prevention=True, jumbo_enabled=True, jumbo_mtu_kb=9),
+        eee=(True, False, True, True, True),
+    )
+    mock_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    return mock_entry
+
+
+@pytest.mark.usefixtures("configured")
+async def test_feature_switches_are_configuration_entities(
+    hass: HomeAssistant,
+) -> None:
+    """They sit in the Configuration card and follow the snapshot."""
+    registry = er.async_get(hass)
+    for entity_id, key in (
+        (LOOP, "loop_prevention"),
+        (JUMBO, "jumbo_frame"),
+        (EEE1, "port_eee"),
+    ):
+        entry = registry.async_get(entity_id)
+        assert entry is not None
+        assert entry.entity_category is EntityCategory.CONFIG
+        assert entry.disabled_by is None
+        assert entry.translation_key == key
+    assert hass.states.get(LOOP).state == "on"  # type: ignore[union-attr]
+    assert hass.states.get(JUMBO).state == "on"  # type: ignore[union-attr]
+    assert hass.states.get(EEE1).state == "on"  # type: ignore[union-attr]
+    assert hass.states.get("switch.lab_switch_port_2_eee").state == "off"  # type: ignore[union-attr]
+    assert er.async_get(hass).async_get(EEE1).unique_id == f"{MAC}_port1_port_eee"  # type: ignore[union-attr]
+    assert registry.async_get(LOOP).unique_id == f"{MAC}_loop_prevention"  # type: ignore[union-attr]
+
+
+@pytest.mark.usefixtures("loaded")
+async def test_feature_switches_are_unknown_until_read(hass: HomeAssistant) -> None:
+    """A page that was not read yet shows unknown, never a false off."""
+    for entity_id in (LOOP, JUMBO, EEE1):
+        assert hass.states.get(entity_id).state == "unknown", entity_id  # type: ignore[union-attr]
+
+
+@pytest.mark.usefixtures("configured")
+async def test_loop_prevention_toggle(
+    hass: HomeAssistant, fake_port: MagicMock
+) -> None:
+    """Turning it off writes once and the state follows the confirmed value."""
+    await _call(hass, SERVICE_TURN_OFF, LOOP)
+    fake_port.async_set_loop_prevention.assert_awaited_once_with(enabled=False)
+    assert hass.states.get(LOOP).state == "off"  # type: ignore[union-attr]
+    fake_port.async_set_loop_prevention.return_value = LoopPrevention(
+        True, "00:00", (0,) * 5
+    )
+    await _call(hass, SERVICE_TURN_ON, LOOP)
+    assert hass.states.get(LOOP).state == "on"  # type: ignore[union-attr]
+
+
+@pytest.mark.usefixtures("configured")
+async def test_jumbo_frame_toggle(hass: HomeAssistant, fake_port: MagicMock) -> None:
+    """Jumbo Frame goes off and on without naming a size."""
+    fake_port.async_set_jumbo_frame.return_value = JumboFrame(False, None)
+    await _call(hass, SERVICE_TURN_OFF, JUMBO)
+    fake_port.async_set_jumbo_frame.assert_awaited_with(enabled=False, mtu_kb=None)
+    assert hass.states.get(JUMBO).state == "off"  # type: ignore[union-attr]
+    fake_port.async_set_jumbo_frame.return_value = JumboFrame(True, 9)
+    await _call(hass, SERVICE_TURN_ON, JUMBO)
+    fake_port.async_set_jumbo_frame.assert_awaited_with(enabled=True, mtu_kb=None)
+    assert hass.states.get(JUMBO).state == "on"  # type: ignore[union-attr]
+
+
+@pytest.mark.usefixtures("configured")
+async def test_port_eee_toggle(hass: HomeAssistant, fake_port: MagicMock) -> None:
+    """EEE is written for the one port of the entity."""
+    fake_port.async_set_eee.return_value = (False, False, True, True, True)
+    await _call(hass, SERVICE_TURN_OFF, EEE1)
+    fake_port.async_set_eee.assert_awaited_once_with([1], enabled=False)
+    assert hass.states.get(EEE1).state == "off"  # type: ignore[union-attr]
+    fake_port.async_set_eee.return_value = (True, False, True, True, True)
+    await _call(hass, SERVICE_TURN_ON, EEE1)
+    assert hass.states.get(EEE1).state == "on"  # type: ignore[union-attr]
+
+
+@pytest.mark.usefixtures("configured")
+async def test_conflict_is_a_validation_error(
+    hass: HomeAssistant, fake_port: MagicMock
+) -> None:
+    """Spanning tree blocking Loop Prevention reads as a user error, not a fault."""
+    fake_port.async_set_loop_prevention.side_effect = FeatureConflictError
+    with pytest.raises(ServiceValidationError) as caught:
+        await _call(hass, SERVICE_TURN_ON, LOOP)
+    assert caught.value.translation_key == "feature_conflict"
+    assert hass.states.get(LOOP).state == "on"  # type: ignore[union-attr]
+
+
+@pytest.mark.usefixtures("configured")
+@pytest.mark.parametrize("entity", [LOOP, JUMBO, EEE1])
+async def test_device_error_translated_for_features(
+    hass: HomeAssistant, fake_port: MagicMock, entity: str
+) -> None:
+    """Device errors surface as command_failed and keep the old state."""
+    for mock in (
+        fake_port.async_set_loop_prevention,
+        fake_port.async_set_jumbo_frame,
+        fake_port.async_set_eee,
+    ):
+        mock.side_effect = CannotConnectError
+    before = hass.states.get(entity).state  # type: ignore[union-attr]
+    with pytest.raises(HomeAssistantError) as caught:
+        await _call(hass, SERVICE_TURN_OFF, entity)
+    assert caught.value.translation_key == "command_failed"
+    assert hass.states.get(entity).state == before  # type: ignore[union-attr]
+
+
+@pytest.mark.usefixtures("configured")
+@pytest.mark.parametrize("entity", [LOOP, JUMBO, EEE1])
+async def test_features_need_an_administrator(
+    hass: HomeAssistant,
+    fake_port: MagicMock,
+    hass_read_only_user: object,
+    hass_admin_user: object,
+    entity: str,
+) -> None:
+    """Read only users are refused before any write; administrators may write."""
+    read_only = Context(user_id=hass_read_only_user.id)  # type: ignore[attr-defined]
+    with pytest.raises(Unauthorized):
+        await _call(hass, SERVICE_TURN_OFF, entity, read_only)
+    fake_port.async_set_loop_prevention.assert_not_awaited()
+    fake_port.async_set_jumbo_frame.assert_not_awaited()
+    fake_port.async_set_eee.assert_not_awaited()
+    admin = Context(user_id=hass_admin_user.id)  # type: ignore[attr-defined]
+    await _call(hass, SERVICE_TURN_OFF, entity, admin)

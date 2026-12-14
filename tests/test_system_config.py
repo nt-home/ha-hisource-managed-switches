@@ -181,6 +181,11 @@ def test_storm_rates_and_modes() -> None:
             'var lpEn = [1];var recTime = ["00:00"];var portState = [0,0,];',
         ),
         (
+            lambda b: parser.parse_loop_prevention(b, 2),
+            'var lpEn = [1];var recTime = ["00:00"];var portState = [0,0,];'
+            "var stpEn = 7;",
+        ),
+        (
             lambda b: parser.parse_eee(b, 5),
             "var eeeinfo_ds = { portNum:4, enable_bit:1};",
         ),
@@ -473,7 +478,7 @@ def _state(hass: HomeAssistant, entity_id: str) -> str:
         ("sensor.lab_switch_network_ip_dns_server", "192.0.2.53"),
         ("sensor.lab_switch_feature_vlan_mode", "port_isolate"),
         ("sensor.lab_switch_feature_loop_recovery_time", "08:00"),
-        ("sensor.lab_switch_feature_jumbo_frame_mtu", "9"),
+        ("select.lab_switch_feature_jumbo_frame_mtu", "9"),
         ("sensor.lab_switch_feature_port_mirroring_sessions", "1"),
         ("sensor.lab_switch_port_1_speed_setting", "automatic"),
         ("sensor.lab_switch_port_2_speed_setting", "100m"),
@@ -493,13 +498,13 @@ def _state(hass: HomeAssistant, entity_id: str) -> str:
         ("sensor.lab_switch_port_3_ingress_speed_limit", "128"),
         ("sensor.lab_switch_port_1_egress_speed_limit", "32"),
         ("binary_sensor.lab_switch_feature_port_isolation", "on"),
-        ("binary_sensor.lab_switch_feature_loop_prevention", "on"),
-        ("binary_sensor.lab_switch_feature_jumbo_frame", "on"),
+        ("switch.lab_switch_feature_loop_prevention", "on"),
+        ("switch.lab_switch_feature_jumbo_frame", "on"),
         ("binary_sensor.lab_switch_feature_port_mirroring", "on"),
         ("binary_sensor.lab_switch_feature_cloud_connection", "off"),
         ("binary_sensor.lab_switch_network_ip_dhcp_client", "off"),
-        ("binary_sensor.lab_switch_port_1_eee", "on"),
-        ("binary_sensor.lab_switch_port_2_eee", "off"),
+        ("switch.lab_switch_port_1_eee", "on"),
+        ("switch.lab_switch_port_2_eee", "off"),
         ("binary_sensor.lab_switch_port_1_broadcast_storm_suppression", "on"),
         ("binary_sensor.lab_switch_port_2_broadcast_storm_suppression", "off"),
     ],
@@ -530,9 +535,10 @@ async def test_unknown_until_read(
     await hass.async_block_till_done()
     for entity in (
         "binary_sensor.lab_switch_feature_port_isolation",
-        "binary_sensor.lab_switch_feature_loop_prevention",
-        "binary_sensor.lab_switch_feature_jumbo_frame",
-        "binary_sensor.lab_switch_port_1_eee",
+        "switch.lab_switch_feature_loop_prevention",
+        "switch.lab_switch_feature_jumbo_frame",
+        "select.lab_switch_feature_jumbo_frame_mtu",
+        "switch.lab_switch_port_1_eee",
         "sensor.lab_switch_feature_vlan_mode",
     ):
         assert _state(hass, entity) == STATE_UNKNOWN, entity
@@ -631,3 +637,19 @@ async def test_no_refresh_exceeds_the_request_budget(
         emulator.requests.clear()
         await adapter.async_fetch()
         assert len(emulator.requests) <= 6
+
+
+@pytest.mark.parametrize(
+    ("tail", "expected"),
+    [("var stpEn = 0;", False), ("var stpEn = 1;", True), ("", None)],
+)
+def test_loop_prevention_reads_spanning_tree(tail: str, expected: bool | None) -> None:
+    """The STP flag is optional: firmware without it reads as unknown."""
+    body = f'var lpEn = [1];var recTime = ["00:00"];var portState = [0,0,];{tail}'
+    assert parser.parse_loop_prevention(body, 2).stp_enabled is expected
+
+
+def test_real_loop_page_reports_spanning_tree_off() -> None:
+    """The captured page of the reference unit has spanning tree off."""
+    loop = parser.parse_loop_prevention(real("cfg_LoopPreventionRpm"), 5)
+    assert loop.stp_enabled is False

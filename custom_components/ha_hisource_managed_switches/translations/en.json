@@ -171,6 +171,12 @@
     },
     "reboot_not_confirmed": {
       "message": "The switch did not show any sign of a reboot, so it may not have rebooted."
+    },
+    "feature_conflict": {
+      "message": "The switch refuses this setting while spanning tree is on."
+    },
+    "jumbo_frame_off": {
+      "message": "Turn Jumbo Frame on before choosing its size."
     }
   },
   "issues": {
@@ -187,14 +193,20 @@
     "switch": {
       "port_enabled": {
         "name": "Port {port} enabled"
+      },
+      "port_eee": {
+        "name": "Port {port} EEE"
+      },
+      "loop_prevention": {
+        "name": "Feature loop prevention"
+      },
+      "jumbo_frame": {
+        "name": "Feature jumbo frame"
       }
     },
     "binary_sensor": {
       "port_link": {
         "name": "Port {port} link"
-      },
-      "port_eee": {
-        "name": "Port {port} EEE"
       },
       "port_storm_broadcast": {
         "name": "Port {port} broadcast storm suppression"
@@ -207,12 +219,6 @@
       },
       "port_isolate": {
         "name": "Feature port isolation"
-      },
-      "loop_prevention": {
-        "name": "Feature loop prevention"
-      },
-      "jumbo_frame": {
-        "name": "Feature jumbo frame"
       },
       "port_mirror": {
         "name": "Feature port mirroring"
@@ -352,9 +358,6 @@
       "loop_recovery_time": {
         "name": "Feature loop recovery time"
       },
-      "jumbo_mtu": {
-        "name": "Feature jumbo frame MTU"
-      },
       "mirror_sessions": {
         "name": "Feature port mirroring sessions"
       },
@@ -395,7 +398,9 @@
               "port_disabled": "Port disabled",
               "port_speed_changed": "Link speed changed",
               "port_loop_detected": "Loop detected",
-              "port_loop_cleared": "Loop cleared"
+              "port_loop_cleared": "Loop cleared",
+              "port_eee_enabled": "EEE enabled",
+              "port_eee_disabled": "EEE disabled"
             }
           }
         }
@@ -415,7 +420,12 @@
               "counters_reset": "Counters reset",
               "authentication_failed": "Authentication failed",
               "uplink_changed": "Uplink port changed",
-              "node_reboot_failed": "Switch reboot not confirmed"
+              "node_reboot_failed": "Switch reboot not confirmed",
+              "loop_prevention_enabled": "Loop prevention enabled",
+              "loop_prevention_disabled": "Loop prevention disabled",
+              "jumbo_frame_enabled": "Jumbo frame enabled",
+              "jumbo_frame_disabled": "Jumbo frame disabled",
+              "jumbo_mtu_changed": "Jumbo frame MTU changed"
             }
           }
         }
@@ -429,6 +439,23 @@
               "client_left": "Client left"
             }
           }
+        }
+      }
+    },
+    "select": {
+      "jumbo_mtu": {
+        "name": "Feature jumbo frame MTU",
+        "state": {
+          "2": "2 kB",
+          "3": "3 kB",
+          "4": "4 kB",
+          "5": "5 kB",
+          "6": "6 kB",
+          "7": "7 kB",
+          "8": "8 kB",
+          "9": "9 kB",
+          "12": "12 kB",
+          "15": "15 kB"
         }
       }
     }

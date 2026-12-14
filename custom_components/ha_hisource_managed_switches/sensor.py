@@ -272,14 +272,6 @@ DEVICE_SENSORS: tuple[DeviceSensorDescription, ...] = (
         value_fn=lambda s: s.system.loop_recovery_time,
     ),
     DeviceSensorDescription(
-        key="jumbo_mtu",
-        translation_key="jumbo_mtu",
-        device_class=SensorDeviceClass.DATA_SIZE,
-        native_unit_of_measurement=UnitOfInformation.KILOBYTES,
-        entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda s: s.system.jumbo_mtu_kb,
-    ),
-    DeviceSensorDescription(
         key="mirror_sessions",
         translation_key="mirror_sessions",
         entity_category=EntityCategory.DIAGNOSTIC,

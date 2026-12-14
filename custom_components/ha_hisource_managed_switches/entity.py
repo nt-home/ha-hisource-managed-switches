@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
-from homeassistant.exceptions import Unauthorized
+from collections.abc import Awaitable, Callable
+
+from homeassistant.exceptions import (
+    HomeAssistantError,
+    ServiceValidationError,
+    Unauthorized,
+)
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .application.audit import audit
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import HiSourceCoordinator
+from .domain.errors import DeviceError, FeatureConflictError, ProtectedPortError
 from .domain.models import PortData
 
 
@@ -66,3 +73,28 @@ class HiSourceEntity(CoordinatorEntity[HiSourceCoordinator]):
         if user is None or not user.is_admin:
             audit("access", "denied", self.coordinator.config_entry.entry_id, user_id)
             raise Unauthorized(context=self._context, entity_id=self.entity_id)
+
+    async def async_run_command(self, command: Callable[[], Awaitable[None]]) -> None:
+        """Run a configuration write after the administrator check.
+
+        A device error becomes a translated Home Assistant error; a protected port
+        or a setting the switch refuses because of another active feature is a
+        validation error.
+        """
+        await self.async_require_admin()
+        try:
+            await command()
+        except ProtectedPortError as exc:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN,
+                translation_key="protected_port",
+                translation_placeholders={"port": str(self._port)},
+            ) from exc
+        except FeatureConflictError as exc:
+            raise ServiceValidationError(
+                translation_domain=DOMAIN, translation_key="feature_conflict"
+            ) from exc
+        except DeviceError as exc:
+            raise HomeAssistantError(
+                translation_domain=DOMAIN, translation_key="command_failed"
+            ) from exc

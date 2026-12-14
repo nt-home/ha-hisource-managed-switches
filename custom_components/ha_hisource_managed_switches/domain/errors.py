@@ -51,5 +51,9 @@ class ProtectedPortError(DeviceError):
     """The operation would disable a protected port."""
 
 
+class FeatureConflictError(DeviceError):
+    """The switch cannot apply the setting while another feature is active."""
+
+
 class RebootPendingError(DeviceError):
     """A reboot is already under way, so another one is refused."""

@@ -95,3 +95,54 @@ def test_firmware_update_is_a_device_event() -> None:
     ]
     blank = replace(before, identity=replace(before.identity, firmware=""))
     assert diff_snapshots(before, blank) == []
+
+
+def _with_system(base: Snapshot, **values: object) -> Snapshot:
+    return replace(base, system=replace(base.system, **values))
+
+
+def test_feature_changes_are_device_events() -> None:
+    """Loop prevention, jumbo frame and its size report on port 0."""
+    base = _with_system(
+        make_snapshot(), loop_prevention=True, jumbo_enabled=True, jumbo_mtu_kb=9
+    )
+    changed = _with_system(
+        base, loop_prevention=False, jumbo_enabled=False, jumbo_mtu_kb=None
+    )
+    assert diff_snapshots(base, changed) == [
+        PortEvent(0, "loop_prevention_disabled", "enabled", "disabled"),
+        PortEvent(0, "jumbo_frame_disabled", "enabled", "disabled"),
+    ]
+    assert diff_snapshots(changed, base) == [
+        PortEvent(0, "loop_prevention_enabled", "disabled", "enabled"),
+        PortEvent(0, "jumbo_frame_enabled", "disabled", "enabled"),
+    ]
+    resized = _with_system(base, jumbo_mtu_kb=15)
+    assert diff_snapshots(base, resized) == [
+        PortEvent(0, "jumbo_mtu_changed", "9", "15")
+    ]
+
+
+def test_unknown_features_never_report_a_change() -> None:
+    """A page that was not read yet (None) on either side fires nothing."""
+    unknown = make_snapshot()
+    known = _with_system(
+        unknown, loop_prevention=True, jumbo_enabled=True, jumbo_mtu_kb=9
+    )
+    assert diff_snapshots(unknown, known) == []
+    assert diff_snapshots(known, unknown) == []
+
+
+def test_eee_change_is_a_port_event() -> None:
+    """EEE reports per port and needs a known state on both sides."""
+    on = make_snapshot(eee=(True,) * 5)
+    ports = list(on.ports)
+    ports[1] = replace(ports[1], eee_enabled=False)
+    off = replace(on, ports=tuple(ports))
+    assert diff_snapshots(on, off) == [
+        PortEvent(2, "port_eee_disabled", "enabled", "disabled")
+    ]
+    assert diff_snapshots(off, on) == [
+        PortEvent(2, "port_eee_enabled", "disabled", "enabled")
+    ]
+    assert diff_snapshots(make_snapshot(), on) == []

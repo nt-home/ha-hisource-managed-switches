@@ -54,6 +54,8 @@ async def test_event_types_declared(
         "port_speed_changed",
         "port_loop_detected",
         "port_loop_cleared",
+        "port_eee_enabled",
+        "port_eee_disabled",
     ]
     assert _attrs(hass, DEVICE)["event_types"] == [
         "device_unreachable",
@@ -67,6 +69,11 @@ async def test_event_types_declared(
         "authentication_failed",
         "uplink_changed",
         "node_reboot_failed",
+        "loop_prevention_enabled",
+        "loop_prevention_disabled",
+        "jumbo_frame_enabled",
+        "jumbo_frame_disabled",
+        "jumbo_mtu_changed",
     ]
     entry = er.async_get(hass).async_get(_port(2))
     assert entry is not None

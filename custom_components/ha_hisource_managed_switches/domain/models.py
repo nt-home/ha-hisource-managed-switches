@@ -6,6 +6,12 @@ from dataclasses import dataclass, field
 
 # Link speed codes of the switch; shared by the speed sensors and the speed event.
 SPEEDS = {0: "automatic", 1: "10m", 2: "100m", 3: "1000m", 4: "2500m"}
+# Jumbo Frame option codes of the switch and their MTU in kilobytes. The code is
+# what the web UI sends and reads; 0 means the feature is off.
+JUMBO_MTU_KB = {2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8, 9: 9, 10: 12, 11: 15}
+JUMBO_CODE_BY_KB = {kb: code for code, kb in JUMBO_MTU_KB.items()}
+# MTU used when Jumbo Frame is turned on and no size was ever seen on the switch.
+DEFAULT_JUMBO_MTU_KB = 9
 DEFAULT_MODEL = "S21-5G"
 MANUFACTURER_LABEL = "HiSource"
 
@@ -71,6 +77,8 @@ class LoopPrevention:
     enabled: bool
     recovery_time: str
     port_states: tuple[int, ...]
+    # Spanning tree state of the page; the switch refuses Loop Prevention while on.
+    stp_enabled: bool | None = None
 
 
 @dataclass(frozen=True, slots=True)

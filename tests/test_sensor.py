@@ -297,15 +297,11 @@ async def test_online_since_resets_after_outage(
     assert coordinator.online_since > old + timedelta(days=2)
 
 
-async def test_mac_and_jumbo_mtu_enabled_by_default(
+async def test_mac_enabled_by_default(
     hass: HomeAssistant, loaded: MockConfigEntry
 ) -> None:
-    """The MAC address and jumbo frame MTU are on without enabling them."""
-    for entity_id in (
-        "sensor.lab_switch_network_mac_address",
-        "sensor.lab_switch_feature_jumbo_frame_mtu",
-    ):
-        assert hass.states.get(entity_id) is not None, entity_id
+    """The MAC address is on without enabling it."""
+    assert hass.states.get("sensor.lab_switch_network_mac_address") is not None
 
 
 async def test_port_sensor_unavailable_when_port_missing(
