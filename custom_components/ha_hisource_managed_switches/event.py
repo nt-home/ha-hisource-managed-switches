@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.event import EventEntity
+from homeassistant.core import callback
 
 from .const import CLIENT_EVENT_TYPES, DEVICE_EVENT_TYPES, PORT_EVENT_TYPES
 from .entity import HiSourceEntity
@@ -46,6 +47,11 @@ class _BaseEvent(HiSourceEntity, EventEntity):
         self.async_on_remove(
             self.coordinator.async_add_event_listener(self._handle_event)
         )
+
+    @callback
+    def async_entity_id_changed(self, old_entity_id: str) -> None:
+        """Opt in to in-place entity_id changes; nothing is keyed on the id."""
+        super().async_entity_id_changed(old_entity_id)
 
     def _handle_event(self, port: int, event_type: str, data: dict[str, Any]) -> None:
         if self._matches(port) and event_type in self.event_types:

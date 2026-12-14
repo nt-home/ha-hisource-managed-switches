@@ -73,9 +73,9 @@ This section defines what is implemented and what must exist before implementati
 | -------------------- | ----------------------------------------------------- | ------------------------------------------------------------------- | ------------------------------------------------- |
 | Python               | 3.14 with patch 3.14.2 or newer                       | `python3.14 --version`                                              | `Python 3.14.` followed by a patch of 2 or higher |
 | uv                   | Any current release, verified with 0.12.3             | `uv --version`                                                      | `uv ` followed by a version number                |
-| Home Assistant Core  | 2026.11.3 pulled in by the test plugin                | `python -c "import homeassistant.const as c; print(c.__version__)"` | `2026.11.3`                                       |
-| pytest-homeassistant | 2026.11.3, always equal to the Home Assistant version | `pip show pytest-homeassistant`                                     | `Version: 2026.11.3`                              |
-| pytest               | 9.0.3 as pinned by pytest-homeassistant               | `pytest --version`                                                  | `pytest 9.0.3`                                    |
+| Home Assistant Core  | 2026.12.0 pulled in by the test plugin                | `python -c "import homeassistant.const as c; print(c.__version__)"` | `2026.12.0`                                       |
+| pytest-homeassistant | 2026.12.0, always equal to the Home Assistant version | `pip show pytest-homeassistant`                                     | `Version: 2026.12.0`                              |
+| pytest               | 9.2.0 as pinned by pytest-homeassistant               | `pytest --version`                                                  | `pytest 9.2.0`                                    |
 | Ruff                 | 0.17.6                                                | `ruff --version`                                                    | `ruff 0.17.6`                                     |
 | mypy                 | 2.4.1                                                 | `mypy --version`                                                    | `mypy 2.4.1` followed by a build note             |
 | Pylint               | 4.1.5                                                 | `pylint --version`                                                  | `pylint 4.1.5`                                    |
@@ -83,9 +83,9 @@ This section defines what is implemented and what must exist before implementati
 | pip-audit            | 2.10.1                                                | `pip-audit --version`                                               | `pip-audit 2.10.1`                                |
 | cyclonedx-bom        | 9.0.2                                                 | `cyclonedx-py --version`                                            | `9.0.2`                                           |
 
-> Assumption: The coding instructions state pytest 9.2.0, but pytest-homeassistant 2026.11.x pins pytest 9.0.3 and the two cannot be installed together, so this document uses 9.0.3 and records the difference as OPEN-01.
+> Assumption: The coding instructions state pytest 9.2.0, but pytest-homeassistant 2026.11.x pinned pytest 9.0.3; 2026.12.0 pins pytest 9.2.0, so the two now agree (OPEN-01 closed on 2026-12-14).
 
-> Assumption: Home Assistant 2026.12.0 was released on 2026-12-02 and requires Python 3.14.2 or newer, but the test plugin on PyPI was at 2026.11.3 on 2026-12-03, so tests run against 2026.11.3 until a 2026.12 plugin is published and the difference is tracked as OPEN-10 and RISK-05.
+> Assumption: Home Assistant 2026.12.0 was released on 2026-12-02 and requires Python 3.14.2 or newer, but the test plugin on PyPI was at 2026.11.3 on 2026-12-03, so the 2026.12.0 plugin was published afterwards and tests now run against it (OPEN-10 closed on 2026-12-14; RISK-05 stays as a recurring risk).
 
 > Assumption: A machine with 4 GB of free memory and 2 GB of free disk space is enough for the development environment, because the verified environment used 742 MB of disk.
 
@@ -105,7 +105,7 @@ uv venv --python 3.14 .venv
 
 ```bash
 cat > requirements_test.txt <<'EOF'
-pytest-homeassistant==2026.11.3
+pytest-homeassistant==2026.12.0
 pytest-cov==7.1.0
 ruff==0.17.6
 mypy==2.4.1
@@ -3537,7 +3537,7 @@ This section defines how the implementation is proven correct. Every test activi
 | Level       | Scope                                                                                                           | Tool                                       | Requirement              |
 | ----------- | --------------------------------------------------------------------------------------------------------------- | ------------------------------------------ | ------------------------ |
 | Unit        | Domain rules, mapper, cipher with no platform and no device                                                     | pytest 9.0.3                               | TST-01, CI-006           |
-| Integration | Setup, coordinator, config flow, actions and diagnostics through the `hass` fixture and a mocked device library | pytest with pytest-homeassistant 2026.11.3 | TST-02, FR-01 to FR-08   |
+| Integration | Setup, coordinator, config flow, actions and diagnostics through the `hass` fixture and a mocked device library | pytest with pytest-homeassistant 2026.12.0 | TST-02, FR-01 to FR-08   |
 | End to end  | Setup from the flow, first refresh, an action, unload                                                           | Same                                       | TST-03                   |
 | Security    | Controls SEC-01 to SEC-30 and the hostile payload corpus                                                        | pytest marker `security`                   | TST-04                   |
 | Performance | Refresh timing, load, stress, soak and spike                                                                    | pytest markers `perf` and `soak`           | TST-05, PERF-02, PERF-05 |

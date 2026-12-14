@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.2] - 2026-12-14
+
+### Added
+
+- Added `async_entity_id_changed` to the event entities, which opts in to in-place entity_id changes in Home Assistant 2026.12, with a test that renames a port event entity and checks the subscription survives
+
+### Changed
+
+- Changed the test stack to Home Assistant 2026.12.0 (`pytest-homeassistant==2026.12.0`, which also moves pytest to 9.2.0), Pylint 4.1.5 and cyclonedx-bom 9.0.2, in `requirements_test.txt` and the release workflow
+- Changed the documented tool versions in `docs/` to match and closed the open items for the test plugin lag and the pytest pin
+- Changed the version to 1.4.2 in `manifest.json` and `pyproject.toml`
+
+### Security
+
+- Recorded exception EXC-03 in `SECURITY.md` for the orjson 3.13.0 advisories PYSEC-2026-4403 to 4406, which Home Assistant pins and which have no fixed release, and ignored those four identifiers in the CI `pip-audit` step only
+
 ## [1.4.1] - 2026-12-14
 
 ### Added
@@ -317,7 +333,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.1...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.2...HEAD
+[1.4.2]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.0...v1.4.1
 [1.4.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.3.0...v1.4.0
 [1.3.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.2.1...v1.3.0

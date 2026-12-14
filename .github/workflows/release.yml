@@ -38,7 +38,7 @@ jobs:
           python3 -c "import json;print('\n'.join(json.load(open('custom_components/ha_hisource_managed_switches/manifest.json'))['requirements']))" > dist/runtime-requirements.txt
           python3 -m venv .sbom-venv
           if [ -s dist/runtime-requirements.txt ]; then .sbom-venv/bin/pip install -r dist/runtime-requirements.txt; fi
-          pip install cyclonedx-bom==9.0.0
+          pip install cyclonedx-bom==9.0.2
           cyclonedx-py environment .sbom-venv/bin/python --sv 1.7 --of JSON --output-reproducible -o dist/sbom.cdx.json
       - name: Extract the release notes
         run: |
