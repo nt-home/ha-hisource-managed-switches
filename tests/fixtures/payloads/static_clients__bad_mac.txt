@@ -1,0 +1,1 @@
+<script>staticinfo_ds={mac_info:[{idx:1,mac:'zz1122334401',port:1}]};</script>

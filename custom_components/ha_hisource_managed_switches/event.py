@@ -68,6 +68,16 @@ class PortEvent(_BaseEvent):
         """Create the event entity."""
         super().__init__(coordinator, "port_event", port)
 
+    @property
+    def available(self) -> bool:
+        """Stay available while the port exists, so outage-ending events count.
+
+        Events of the refresh that ends an outage are fired before the
+        coordinator marks the refresh a success; an entity tied to that flag
+        would write them as ``unavailable``, which automations skip.
+        """
+        return self.port_data is not None
+
     def _matches(self, port: int) -> bool:
         return port == self._port
 

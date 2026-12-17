@@ -1,5 +1,5 @@
 # HiSource Managed Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.5.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.5.1-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connection and Availability sensors, System Information and System Config diagnostics, reboot and counter-reset buttons, a Network clients count with optional client join and leave events and presence trackers, and automation events.
 
@@ -86,10 +86,11 @@ The integration is configured through the Home Assistant user interface (config 
 - **Known limitations.**
   - The switch serves HTTP only, so the login and the session cookie cross the network unencrypted unless a TLS proxy is in front. Place the switch on an isolated management network.
   - The switch allows only a few open sessions. The integration holds one and logs out on unload; close other browser sessions if setup reports no free session.
-  - Reboot sends one command and then checks that the switch really rebooted: an outage, or traffic counters that start over, counts as proof (verified on hardware, where the switch answers again within seconds). With no proof after 180 seconds the `node_reboot_failed` event fires. A second press while a reboot is pending is refused. The Reboot and Purge counters buttons stay available during a reboot.
+  - Reboot sends one command and then checks that the switch really rebooted: an outage, or traffic counters that start over, counts as proof (verified on hardware, where the switch answers again within seconds). With no proof after 180 seconds the `node_reboot_failed` event fires; a switch that is still silent then is reported as unreachable and offline, and a new reboot is accepted. A second press while a reboot is pending is refused. The Reboot and Purge counters buttons stay available during a reboot.
   - The uplink port is inferred, because the switch has no uplink setting: it is the port with a link that carries the most learned MAC addresses that are not static bindings. A tie or an empty table keeps the last known port (unknown at first), and a change must hold for two refreshes.
   - The Cloud Connection page is read only and never changed.
-  - Clients are the static bindings plus the MAC addresses the switch has learned, so they include other network devices (routers, access points, other switches) and carry no names or IP addresses; the events and trackers use the MAC address. A switch keeps an address for about five minutes after the device goes quiet, so a disconnect shows up with that delay, on top of the two refreshes a change must hold before an event fires. The first table after a start fires no events.
+  - Clients are the static bindings plus the MAC addresses the switch has learned, so they include other network devices (routers, access points, other switches) and carry no names or IP addresses; the events and trackers use the MAC address. Trackers follow only learned addresses (a static binding alone never makes a client home), and at most 512 trackers are registered per switch. A switch keeps an address for about five minutes after the device goes quiet, so a disconnect shows up with that delay, on top of the two refreshes a change must hold before an event fires. The first table after a start fires no events.
+  - If another switch answers at the configured address, refreshes fail with "A different switch answers at the configured address" and every change is refused until the configured switch is back.
   - Turning Client join and leave events or Track all clients off removes the client event entity or the trackers when the switch reloads (saving the options reloads it).
 - **Troubleshooting.** The setup and repair messages name the cause:
   - Cannot connect: check host, port, SSL and that the switch answers in a browser. An `HTTP 502` from a proxy means the proxy cannot reach the switch or is missing the header mappings above.
@@ -316,7 +317,13 @@ The repository carries instructions for AI coding agents. [CLAUDE.md](CLAUDE.md)
 pytest
 ```
 
-The suite covers unit, integration and security tests with `pytest` and `pytest-homeassistant` (Home Assistant 2026.12.0) against a simulated switch.
+The suite covers unit, integration and security tests with `pytest` and `pytest-homeassistant` (Home Assistant 2026.12.0) against a simulated switch, including the hostile switch pages in `tests/fixtures/payloads/`.
+
+Run the performance and soak checks separately:
+
+```sh
+pytest -m "perf or soak" --no-cov
+```
 
 ## License
 

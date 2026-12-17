@@ -315,3 +315,12 @@ async def test_port_sensor_unavailable_when_port_missing(
     await hass.async_block_till_done()
     assert _get(hass, f"{P}5_link_speed").state == "unavailable"
     assert _get(hass, f"{P}1_link_speed").state == "1000m"
+
+
+def test_online_for_is_not_recorded() -> None:
+    """The elapsed text changes every minute and stays out of the recorder."""
+    from custom_components.ha_hisource_managed_switches.sensor import (
+        OnlineSinceSensor,
+    )
+
+    assert "online_for" in OnlineSinceSensor._unrecorded_attributes  # noqa: SLF001

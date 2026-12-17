@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import replace
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.core import HomeAssistant
@@ -23,6 +24,8 @@ from custom_components.ha_hisource_managed_switches.domain.errors import (
     UnsupportedDeviceError,
 )
 from tests.conftest import HOST, IDENTITY, PASSWORD, SETTINGS
+
+ONBOARDING = "custom_components.ha_hisource_managed_switches.application.onboarding"
 
 
 def test_validate_settings_accepts_good() -> None:
@@ -121,3 +124,21 @@ async def test_flow_audit_has_no_secrets(
     assert "audit event=setup outcome=failure entry=-" in caplog.text
     assert PASSWORD not in caplog.text
     assert HOST not in caplog.text
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_probe_is_bounded_in_total(
+    hass: HomeAssistant, fake_port: MagicMock
+) -> None:
+    """A probe that outlasts the total limit is a connection failure, closed."""
+
+    async def _hang() -> None:
+        await asyncio.sleep(3600)
+
+    fake_port.async_get_identity.side_effect = _hang
+    with (
+        patch(f"{ONBOARDING}.PROBE_TIMEOUT_SECONDS", 0.01),
+        pytest.raises(CannotConnectError),
+    ):
+        await async_probe_device(hass, SETTINGS)
+    fake_port.async_close.assert_awaited_once()

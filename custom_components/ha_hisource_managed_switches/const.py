@@ -68,7 +68,10 @@ REBOOT_WAIT_MIN_SECONDS = 30
 REBOOT_WAIT_MAX_SECONDS = 1800
 IDENTITY_REFRESH_SECONDS = 600
 COALESCE_DELAY_SECONDS = 0.05
-CONFIG_ENTRY_MINOR_VERSION = 1
+# The whole setup probe, including its sign-in, must finish within this.
+PROBE_TIMEOUT_SECONDS = 30
+# 1.2 scopes the unique ids of client trackers to their switch.
+CONFIG_ENTRY_MINOR_VERSION = 2
 
 ISSUE_CERT_VERIFICATION_DISABLED = "certificate_verification_disabled"
 ISSUE_CERTIFICATE_CHANGED = "certificate_changed"

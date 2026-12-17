@@ -13,6 +13,7 @@ import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -20,6 +21,7 @@ from custom_components.ha_hisource_managed_switches.const import (
     BACKOFF_BASE_SECONDS,
     DEFAULT_SCAN_INTERVAL,
     DOMAIN,
+    EVENT_BUS_NAME,
     MAX_BACKOFF_SECONDS,
     OPT_PROTECTED_PORTS,
     OPT_SCAN_INTERVAL,
@@ -35,6 +37,7 @@ from custom_components.ha_hisource_managed_switches.domain.errors import (
     ParseError,
     ProtectedPortError,
     RebootPendingError,
+    UnsupportedDeviceError,
 )
 from custom_components.ha_hisource_managed_switches.domain.models import (
     JumboFrame,
@@ -42,7 +45,7 @@ from custom_components.ha_hisource_managed_switches.domain.models import (
     SystemSettings,
 )
 
-from .conftest import make_snapshot
+from .conftest import IDENTITY, make_snapshot
 
 AUDIT = "custom_components.ha_hisource_managed_switches.audit"
 Events = list[tuple[int, str, dict[str, Any]]]
@@ -857,3 +860,131 @@ async def test_feature_write_failures_are_audited_and_leave_the_snapshot(
     assert "outcome=failure" in caplog.text
     assert "user=u-9" in caplog.text
     assert configured.data is before
+
+
+# ------------------------------------------------- release defect regressions
+async def test_bus_event_uses_the_entry_scoped_device_lookup(
+    hass: HomeAssistant, coordinator: HiSourceCoordinator
+) -> None:
+    """The deprecated ``async_get_device`` is never used to find the switch."""
+    fired: list[dict[str, Any]] = []
+    hass.bus.async_listen(EVENT_BUS_NAME, lambda event: fired.append(event.data))
+    with patch.object(
+        dr.DeviceRegistry, "async_get_device", side_effect=AssertionError("deprecated")
+    ):
+        coordinator._emit_device("counters_reset")  # noqa: SLF001
+        await hass.async_block_till_done()
+    assert fired
+    assert "device_id" in fired[0]
+
+
+def _foreign_snapshot() -> Any:
+    """Return a snapshot of another switch that took over the address."""
+    snapshot = make_snapshot()
+    return replace(snapshot, identity=replace(IDENTITY, mac="11:22:33:44:55:66"))
+
+
+async def test_refresh_refuses_a_swapped_switch(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A different switch at the address fails the refresh and is never shown."""
+    before = coordinator.data
+    fake_port.async_fetch.return_value = _foreign_snapshot()
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    assert isinstance(coordinator.last_exception, UpdateFailed)
+    assert coordinator.last_exception.translation_key == "wrong_device"
+    assert coordinator.data is before
+    fake_port.async_fetch.return_value = make_snapshot()
+    await coordinator.async_refresh()
+    assert coordinator.last_update_success
+
+
+async def test_writes_refused_while_a_swapped_switch_answers(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """No write reaches a switch that is not the configured one."""
+    fake_port.async_fetch.return_value = _foreign_snapshot()
+    await coordinator.async_refresh()
+    with pytest.raises(UnsupportedDeviceError):
+        await coordinator.async_set_port_enabled(1, enabled=False)
+    with pytest.raises(UnsupportedDeviceError):
+        await coordinator.async_set_loop_prevention(enabled=True)
+    with pytest.raises(UnsupportedDeviceError):
+        await coordinator.async_clear_counters()
+    with pytest.raises(UnsupportedDeviceError):
+        await coordinator.async_reboot()
+    fake_port.async_set_ports_enabled.assert_not_awaited()
+    fake_port.async_set_loop_prevention.assert_not_awaited()
+    fake_port.async_clear_counters.assert_not_awaited()
+    fake_port.async_reboot.assert_not_awaited()
+    fake_port.async_fetch.return_value = make_snapshot()
+    await coordinator.async_refresh()
+    await coordinator.async_set_port_enabled(1, enabled=False)
+    fake_port.async_set_ports_enabled.assert_awaited_once()
+
+
+async def test_reboot_that_never_comes_back_reports_offline(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock, events: Events
+) -> None:
+    """Past the confirmation window a silent switch is offline, not rebooting."""
+    await coordinator.async_reboot()
+    fake_port.async_fetch.side_effect = CannotConnectError
+    for _ in range(4):
+        await coordinator.async_refresh()
+    assert (0, "node_offline") not in _kinds(events)
+    coordinator._reboot_deadline = 0.0  # noqa: SLF001
+    await coordinator.async_refresh()
+    assert (0, "device_unreachable") in _kinds(events)
+    assert (0, "node_offline") in _kinds(events)
+    assert coordinator.availability_state == "offline"
+    await coordinator.async_refresh()
+    assert _kinds(events).count((0, "node_offline")) == 1
+    await coordinator.async_reboot()
+    assert fake_port.async_reboot.await_count == 2
+
+
+async def test_expired_reboot_fails_its_waiter(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A caller waiting for the reboot learns that it was never confirmed."""
+
+    async def _fail_after_deadline() -> None:
+        fake_port.async_fetch.side_effect = CannotConnectError
+        await asyncio.sleep(0)
+        coordinator._reboot_deadline = 0.0  # noqa: SLF001
+        await coordinator.async_refresh()
+
+    task = asyncio.ensure_future(_fail_after_deadline())
+    with pytest.raises(HomeAssistantError) as err:
+        await coordinator.async_reboot(wait_timeout=5)
+    await task
+    assert err.value.translation_key == "reboot_not_confirmed"
+
+
+async def test_concurrent_reboots_send_one_command(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """Two presses at the same moment reboot the switch once."""
+
+    async def _slow_reboot() -> None:
+        await asyncio.sleep(0)
+
+    fake_port.async_reboot.side_effect = _slow_reboot
+    results = await asyncio.gather(
+        coordinator.async_reboot(), coordinator.async_reboot(), return_exceptions=True
+    )
+    fake_port.async_reboot.assert_awaited_once()
+    assert sum(isinstance(r, RebootPendingError) for r in results) == 1
+
+
+async def test_failed_reboot_command_allows_a_new_one(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A reboot command that fails leaves no pending reboot behind."""
+    fake_port.async_reboot.side_effect = CannotConnectError
+    with pytest.raises(CannotConnectError):
+        await coordinator.async_reboot()
+    fake_port.async_reboot.side_effect = None
+    await coordinator.async_reboot()
+    assert fake_port.async_reboot.await_count == 2

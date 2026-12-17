@@ -10,6 +10,15 @@ if TYPE_CHECKING:
 
     from .models import ClientEntry, PortData
 
+# Most client addresses kept from one MAC table scan, and most presence trackers
+# registered per switch.
+CLIENT_MAX_ENTRIES = 512
+
+
+def tracker_unique_id(switch_mac: str | None, client_mac: str) -> str:
+    """Return the unique id of a client tracker, scoped to its switch."""
+    return f"{switch_mac}_{client_mac}"
+
 
 def merge_clients(
     learned: tuple[ClientEntry, ...] | None,

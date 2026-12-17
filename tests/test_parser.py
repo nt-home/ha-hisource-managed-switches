@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -14,6 +16,8 @@ from .emulator import STUB_BODY, SwitchEmulator
 SYSTEM_INFO = SwitchEmulator().system_info()
 PORT_SETTINGS = SwitchEmulator().port_settings()
 PORT_STATUS = "1,1,1,0,1,&3,3,2,1,3,&1,1,1,0,1,&1,1,1,1,1,&"
+# Generous bound on a CI runner; the quadratic scan took about a second.
+STATIC_SCAN_MAX_SECONDS = 0.25
 COUNTERS = "10,20,30,40,50,;1,2,3,4,5,;6,7,8,9,10,;11,12,13,14,15,"
 
 
@@ -306,3 +310,50 @@ def test_trailing_comma_inside_a_string_is_kept() -> None:
         'snStr:[""],ipStr:[""],firmwareStr:["f"],hardwareStr:[""],};'
     )
     assert parser.parse_system_info(body).name == "a,]"
+
+
+@pytest.mark.parametrize(
+    ("func", "body"),
+    [
+        (parser.parse_mirror, "var mirr_info = {mirrEn:[[0,1]]};"),
+        (parser.parse_cloud, "var mqttd_ds = {enable:[1,0]};"),
+        (parser.parse_jumbo, "var jumboinfo_ds = {enable:[1,1],mtusize:3};"),
+        (parser.parse_cloud, "var mqttd_ds = {enable:'1'};"),
+        (parser.parse_cloud, "var mqttd_ds = {enable:1.0};"),
+    ],
+)
+def test_flag_of_the_wrong_type_fails_closed(func: Any, body: str) -> None:
+    """Lists, strings and floats are never 0/1 flags, and never a TypeError."""
+    with pytest.raises(ParseError):
+        func(body)
+
+
+def test_recursion_in_the_json_loader_fails_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A loader that runs out of recursion depth is a parse error."""
+    monkeypatch.setattr(
+        parser.json, "loads", lambda _text: (_ for _ in ()).throw(RecursionError())
+    )
+    with pytest.raises(ParseError):
+        parser.parse_static_clients("<script>staticinfo_ds={mac_info:[]};</script>", 5)
+
+
+def test_static_clients_scan_is_linear_on_repeated_openers() -> None:
+    """Thousands of unterminated assignments are rejected without backtracking."""
+    body = "staticinfo_ds={" * (parser.MAX_BODY_BYTES // 15)
+    started = time.perf_counter()
+    with pytest.raises(ParseError):
+        parser.parse_static_clients(body, 5)
+    assert time.perf_counter() - started < STATIC_SCAN_MAX_SECONDS
+
+
+def test_static_clients_uses_the_first_assignment() -> None:
+    """The first ``staticinfo_ds`` assignment is the one that is parsed."""
+    first = "[{idx:1,vids:1,mac:'000ec6000001',port:2}]"
+    second = "[{idx:1,vids:1,mac:'000ec6000001',port:3}]"
+    body = (
+        f"<script>staticinfo_ds={{sys_mac:'x',mac_info:{first}}};</script>"
+        f"<script>staticinfo_ds={{sys_mac:'x',mac_info:{second}}};</script>"
+    )
+    assert parser.parse_static_clients(body, 5)[0].port == 2

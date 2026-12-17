@@ -17,12 +17,24 @@ pytestmark = pytest.mark.security
 CORPUS = Path(__file__).parent / "fixtures" / "payloads"
 MAX_SECONDS = 3.0
 PORTS = 5
+OWN_MAC = "aa:bb:cc:dd:ee:ff"
 
 PARSERS: dict[str, Callable[[str], Any]] = {
     "system_info": parser.parse_system_info,
     "port_config": parser.parse_port_config,
     "port_status": lambda body: parser.parse_port_status(body, PORTS),
     "counters": lambda body: parser.parse_counters(body, PORTS),
+    "ip_settings": parser.parse_ip_settings,
+    "vlan_mode": parser.parse_vlan_mode,
+    "loop_prevention": lambda body: parser.parse_loop_prevention(body, PORTS),
+    "eee": lambda body: parser.parse_eee(body, PORTS),
+    "jumbo": parser.parse_jumbo,
+    "speed_limit": lambda body: parser.parse_speed_limits(body, PORTS),
+    "storm": lambda body: parser.parse_storm(body, PORTS),
+    "mirror": parser.parse_mirror,
+    "cloud": parser.parse_cloud,
+    "static_clients": lambda body: parser.parse_static_clients(body, PORTS),
+    "clients": lambda body: parser.parse_clients(body, PORTS, OWN_MAC),
 }
 FILES = sorted(p for p in CORPUS.glob("*.txt") if not p.name.startswith("."))
 

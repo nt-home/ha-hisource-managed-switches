@@ -177,7 +177,9 @@ async def test_no_area_leaves_device_unassigned(
 
 async def test_migration_refuses_future_major(hass: HomeAssistant) -> None:
     future = MockConfigEntry(domain=DOMAIN, version=2, data={})
-    current = MockConfigEntry(domain=DOMAIN, version=1, data={})
+    current = MockConfigEntry(
+        domain=DOMAIN, version=1, minor_version=CONFIG_ENTRY_MINOR_VERSION, data={}
+    )
     assert await async_migrate_entry(hass, future) is False
     assert await async_migrate_entry(hass, current) is True
     future.add_to_hass(hass)

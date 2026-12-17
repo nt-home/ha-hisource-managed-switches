@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import timedelta
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
 
 import aiohttp
 import pytest
@@ -17,6 +18,7 @@ from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.ha_hisource_managed_switches.const import (
+    CONFIG_ENTRY_MINOR_VERSION,
     DOMAIN,
     EVENT_BUS_NAME,
 )
@@ -415,7 +417,7 @@ async def test_trackers_are_disabled_by_default(
     """Track all clients registers trackers that the user enables on demand."""
     registry = er.async_get(hass)
     trackers = [e for e in registry.entities.values() if e.domain == "device_tracker"]
-    assert {e.unique_id for e in trackers} == {A, B}
+    assert {e.unique_id for e in trackers} == {f"{MAC}_{A}", f"{MAC}_{B}"}
     assert all(e.disabled_by is er.RegistryEntryDisabler.INTEGRATION for e in trackers)
 
 
@@ -424,7 +426,7 @@ async def test_tracker_presence_and_consider_home(
 ) -> None:
     """An enabled tracker is home while seen and for the consider-home window."""
     registry = er.async_get(hass)
-    entity_id = registry.async_get_entity_id("device_tracker", DOMAIN, A)
+    entity_id = registry.async_get_entity_id("device_tracker", DOMAIN, f"{MAC}_{A}")
     assert entity_id is not None
     registry.async_update_entity(entity_id, disabled_by=None)
     await hass.config_entries.async_reload(with_trackers.entry_id)
@@ -459,7 +461,9 @@ async def test_new_clients_get_trackers_later(
     await with_trackers.runtime_data.async_refresh()
     await hass.async_block_till_done()
     registry = er.async_get(hass)
-    assert registry.async_get_entity_id("device_tracker", DOMAIN, "00:00:00:00:00:01")
+    assert registry.async_get_entity_id(
+        "device_tracker", DOMAIN, f"{MAC}_00:00:00:00:00:01"
+    )
 
 
 async def test_unknown_client_is_not_home_before_first_sight() -> None:
@@ -467,10 +471,13 @@ async def test_unknown_client_is_not_home_before_first_sight() -> None:
     from custom_components.ha_hisource_managed_switches.device_tracker import (
         ClientTracker as Tracker,
     )
+    from custom_components.ha_hisource_managed_switches.device_tracker import (
+        LearnedPorts,
+    )
 
     coordinator = MagicMock()
     coordinator.data = make_snapshot(clients=None)
-    tracker = Tracker(coordinator, A, 60)
+    tracker = Tracker(coordinator, A, 60, LearnedPorts(coordinator))
     assert tracker.is_connected is False
     assert tracker.extra_state_attributes is None
     assert tracker.mac_address == A
@@ -538,3 +545,199 @@ async def test_reboot_button_is_enabled_by_default(
 
 
 _ = (timedelta, dt_util, async_fire_time_changed)
+
+
+# ------------------------------------------------- tracker release regressions
+STATIC = "00:0e:c6:00:00:01"
+TRACKER_MOD = "custom_components.ha_hisource_managed_switches.device_tracker"
+
+
+def _tracker_id(hass: HomeAssistant, client: str, owner: str = MAC) -> str | None:
+    return er.async_get(hass).async_get_entity_id(
+        "device_tracker", DOMAIN, f"{owner}_{client}"
+    )
+
+
+async def test_static_binding_is_not_presence(
+    hass: HomeAssistant, with_trackers: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """A configured binding gets no tracker and never makes a client home."""
+    fake_port.async_fetch.return_value = make_snapshot(
+        clients=(*_table((A, 1)), ClientEntry(STATIC, 3, static=True))
+    )
+    await with_trackers.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert _tracker_id(hass, STATIC) is None
+    entity_id = _tracker_id(hass, A)
+    assert entity_id is not None
+    er.async_get(hass).async_update_entity(entity_id, disabled_by=None)
+    await hass.config_entries.async_reload(with_trackers.entry_id)
+    await hass.async_block_till_done()
+    fake_port.async_fetch.return_value = make_snapshot(
+        clients=(ClientEntry(A, 1, static=True),)
+    )
+    await with_trackers.runtime_data.async_refresh()
+    with patch(f"{TRACKER_MOD}.time.monotonic", return_value=10**9):
+        with_trackers.runtime_data.async_update_listeners()
+        await hass.async_block_till_done()
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "not_home"
+    assert "port" not in state.attributes
+
+
+async def test_two_switches_track_the_same_client(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """A client seen by two switches gets one tracker per switch, no collision."""
+    other_mac = "11:22:33:44:55:66"
+    ports: list[MagicMock] = []
+    for mac in (MAC, other_mac):
+        port = MagicMock()
+        identity = replace(IDENTITY, mac=mac)
+        port.async_get_identity = AsyncMock(return_value=identity)
+        port.async_fetch = AsyncMock(
+            return_value=replace(
+                make_snapshot(clients=_table((A, 1))), identity=identity
+            )
+        )
+        port.async_close = AsyncMock()
+        ports.append(port)
+    other = MockConfigEntry(
+        domain=DOMAIN,
+        minor_version=mock_entry.minor_version,
+        unique_id=other_mac,
+        title="Other switch",
+        data=mock_entry.data,
+    )
+    with patch(
+        "custom_components.ha_hisource_managed_switches.create_adapter",
+        side_effect=ports,
+    ):
+        for entry in (mock_entry, other):
+            entry.add_to_hass(hass)
+            hass.config_entries.async_update_entry(
+                entry, options={"track_all_clients": True}
+            )
+            assert await hass.config_entries.async_setup(entry.entry_id)
+            await hass.async_block_till_done()
+    first = _tracker_id(hass, A)
+    second = _tracker_id(hass, A, other_mac)
+    assert first is not None
+    assert second is not None
+    assert first != second
+    for entry in (mock_entry, other):
+        assert await hass.config_entries.async_unload(entry.entry_id)
+    await hass.async_block_till_done()
+
+
+async def test_tracker_unique_ids_are_migrated(
+    hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
+) -> None:
+    """A tracker registered with the bare client MAC keeps its entity id."""
+    old = MockConfigEntry(
+        domain=DOMAIN,
+        minor_version=1,
+        unique_id=MAC,
+        title=mock_entry.title,
+        data=mock_entry.data,
+        options={"track_all_clients": True},
+    )
+    old.add_to_hass(hass)
+    registry = er.async_get(hass)
+    legacy = registry.async_get_or_create(
+        "device_tracker", DOMAIN, A, config_entry=old, suggested_object_id="phone"
+    )
+    port_switch = registry.async_get_or_create(
+        "switch", DOMAIN, f"{MAC}_port1_enabled", config_entry=old
+    )
+    mock_adapter.async_fetch.return_value = make_snapshot(clients=_table((A, 1)))
+    await _setup(hass, old)
+    assert old.minor_version == CONFIG_ENTRY_MINOR_VERSION
+    migrated = registry.async_get(legacy.entity_id)
+    assert migrated is not None
+    assert migrated.unique_id == f"{MAC}_{A}"
+    assert _tracker_id(hass, A) == legacy.entity_id
+    assert registry.async_get(port_switch.entity_id).unique_id == port_switch.unique_id  # type: ignore[union-attr]
+    trackers = [
+        e
+        for e in er.async_entries_for_config_entry(registry, old.entry_id)
+        if e.domain == "device_tracker"
+    ]
+    assert len(trackers) == 1
+
+
+async def test_tracker_count_is_bounded(
+    hass: HomeAssistant,
+    mock_adapter: MagicMock,
+    mock_entry: MockConfigEntry,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A flood of client addresses never grows the registry past the limit."""
+    caplog.set_level(logging.DEBUG, logger=TRACKER_MOD)
+    flood = tuple(f"02:00:00:00:00:{i:02x}" for i in range(4))
+    mock_adapter.async_fetch.return_value = make_snapshot(
+        clients=_table(*((mac, 1) for mac in flood[:3]))
+    )
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_entry, options={"track_all_clients": True}
+    )
+    with patch(f"{TRACKER_MOD}.CLIENT_MAX_ENTRIES", 2):
+        await _setup(hass, mock_entry)
+        mock_adapter.async_fetch.return_value = make_snapshot(
+            clients=_table(*((mac, 1) for mac in flood))
+        )
+        await mock_entry.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        registry = er.async_get(hass)
+        trackers = [
+            e
+            for e in er.async_entries_for_config_entry(registry, mock_entry.entry_id)
+            if e.domain == "device_tracker"
+        ]
+        assert len(trackers) == 2
+        await hass.config_entries.async_reload(mock_entry.entry_id)
+        await hass.async_block_till_done()
+        trackers = [
+            e
+            for e in er.async_entries_for_config_entry(registry, mock_entry.entry_id)
+            if e.domain == "device_tracker"
+        ]
+        assert len(trackers) == 2
+    limit_logs = [
+        r for r in caplog.records if r.name == TRACKER_MOD and "limit" in r.getMessage()
+    ]
+    assert len(limit_logs) == 2  # once per load
+    ours = " ".join(r.getMessage() for r in caplog.records if r.name == TRACKER_MOD)
+    assert not any(mac in ours for mac in flood)
+
+
+async def test_tracker_ports_are_indexed_once_per_snapshot() -> None:
+    """Many trackers share one MAC to port map per snapshot."""
+    from custom_components.ha_hisource_managed_switches.device_tracker import (
+        ClientTracker as Tracker,
+    )
+    from custom_components.ha_hisource_managed_switches.device_tracker import (
+        LearnedPorts,
+    )
+
+    coordinator = MagicMock()
+    coordinator.data = make_snapshot(clients=_table((A, 1), (B, 2)))
+    ports = LearnedPorts(coordinator)
+    trackers = [Tracker(coordinator, mac, 60, ports) for mac in (A, B, STATIC)]
+    with patch.object(
+        type(coordinator.data),
+        "learned_clients",
+        new_callable=PropertyMock,
+        return_value=_table((A, 1), (B, 2)),
+    ) as learned:
+        coordinator.data = make_snapshot(clients=_table((A, 1), (B, 2)))
+        for tracker in trackers:
+            _ = tracker.is_connected, tracker.extra_state_attributes
+        assert learned.call_count == 1
+    assert [t.extra_state_attributes for t in trackers] == [
+        {"port": 1},
+        {"port": 2},
+        None,
+    ]

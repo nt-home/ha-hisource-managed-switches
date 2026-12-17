@@ -15,6 +15,7 @@ from ..domain.errors import (
     CertificateMismatchError,
     InvalidAuthError,
     MaxSessionsError,
+    ParseError,
 )
 from .parser import MAX_BODY_BYTES, check_size, is_login_stub
 
@@ -37,16 +38,21 @@ REDIRECT_STUB = f"redirect to {LOGIN_PAGE}"
 
 
 async def _read_body(response: aiohttp.ClientResponse) -> bytes:
-    """Read the whole body, stopping once it exceeds the size limit.
+    """Read the whole body; fail closed once it exceeds the size limit.
 
     ``content.read(n)`` returns only the bytes buffered so far, which truncated
-    chunked answers from the switch, so the stream is read until its end.
+    chunked answers from the switch, so the stream is read until its end. The
+    limit counts bytes: a truncated body is never returned, because its decoded
+    text (multi-byte characters) could still fit the character limit.
+
+    Raises:
+        ParseError: The body is larger than ``MAX_BODY_BYTES``.
     """
     buffer = bytearray()
     async for chunk in response.content.iter_any():
         buffer += chunk
         if len(buffer) > MAX_BODY_BYTES:
-            break
+            raise ParseError("oversized")
     return bytes(buffer)
 
 
@@ -89,6 +95,9 @@ class HiSourceClient:
         self._username = settings.username
         self._password = settings.password
         self._lock = asyncio.Lock()
+        # Set by close(): the session is gone, so later requests fail as a lost
+        # connection instead of aiohttp's untranslated RuntimeError.
+        self._closed = False
         self._logged_in = False
         # The raw ``Cookies=<value>`` pair from the login response. It is replayed
         # byte for byte: aiohttp's cookie jar re-quotes values that contain
@@ -179,8 +188,13 @@ class HiSourceClient:
         ``once`` is for actions that must never be repeated (reboot): the request
         is sent a single time and a login stub in the answer is returned as it is,
         because such an action may end the session itself.
+
+        Raises:
+            CannotConnectError: The client was closed or the switch did not answer.
         """
         async with self._lock:
+            if self._closed:
+                raise CannotConnectError("client closed")
             fresh_login = not self._logged_in
             if fresh_login:
                 await self._login_locked()
@@ -204,6 +218,9 @@ class HiSourceClient:
     async def close(self) -> None:
         """Log out when logged in and close the session."""
         async with self._lock:
+            if self._closed:
+                return
+            self._closed = True
             # A login whose follow-up check failed still holds a session slot.
             if self._logged_in or self._cookie:
                 with contextlib.suppress(

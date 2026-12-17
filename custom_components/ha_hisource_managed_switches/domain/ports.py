@@ -17,7 +17,13 @@ class SwitchPort(Protocol):
         """Log in if needed and return the identity of the switch."""
 
     async def async_fetch(self) -> Snapshot:
-        """Return a fresh snapshot using at most three sequential requests."""
+        """Return a fresh snapshot using sequential requests, one at a time.
+
+        A refresh reads the port settings, status and counters pages, the MAC
+        table scan (a start request and its polls), at most one due System Config
+        page after the first refresh, and the identity page when it is due; the
+        first refresh reads every System Config page.
+        """
 
     async def async_set_ports_enabled(
         self, ports: Collection[int], *, enabled: bool

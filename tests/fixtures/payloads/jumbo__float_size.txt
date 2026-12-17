@@ -1,0 +1,1 @@
+<script>var jumboinfo_ds = {enable:1,mtusize:3.5};</script>

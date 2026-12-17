@@ -1,0 +1,1 @@
+<script>var portspeed_info = {ingress:[0,0,0],eggress:[0,0,0]};</script>

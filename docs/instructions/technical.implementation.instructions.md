@@ -2942,12 +2942,13 @@ class ClientTracker(CoordinatorEntity[ExampleCoordinator], ScannerEntity):
     def __init__(
         self, coordinator: ExampleCoordinator, mac: str, consider_home: float
     ) -> None:
-        """Create the tracker; the MAC address is its identity and its name."""
+        """Create the tracker; the MAC address is its name, scoped to the device."""
         super().__init__(coordinator)
         self._mac = mac
         self._consider_home = consider_home
         self._last_seen = time.monotonic() if self._seen() else None
-        self._attr_unique_id = mac
+        # Scoped to the device: two devices that see one client keep two entries.
+        self._attr_unique_id = f"{coordinator.config_entry.unique_id}_{mac}"
         self._attr_name = mac
         # Connect by MAC so the client merges with a device that another
         # integration may already have created for the same address.
@@ -2958,6 +2959,11 @@ class ClientTracker(CoordinatorEntity[ExampleCoordinator], ScannerEntity):
     def _seen(self) -> bool:
         clients = self.coordinator.data.clients or ()
         return any(client.mac == self._mac for client in clients)
+
+    @property
+    def unique_id(self) -> str | None:
+        """Return the scoped id; ScannerEntity would return the bare MAC."""
+        return self._attr_unique_id
 
     @property
     def mac_address(self) -> str:
