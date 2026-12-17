@@ -55,7 +55,7 @@ async def test_p95_refresh_under_half_interval(
 async def test_one_fetch_per_refresh(
     hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock
 ) -> None:
-    """Each refresh issues exactly one adapter fetch (at most 3 requests inside)."""
+    """Each refresh issues exactly one adapter fetch (one shared poll)."""
     await _setup(hass, mock_entry, fake_port, 0)
     before = fake_port.async_fetch.await_count
     await mock_entry.runtime_data.async_refresh()

@@ -36,7 +36,10 @@ CLIENT_MORE = frozenset({4, 6})
 CLIENT_DONE = frozenset({5, 7})
 MAX_CLIENT_ROWS = 16
 MAX_STATIC_CLIENTS = 128
-_STATIC_RE = re.compile(r"\bstaticinfo_ds\s*=\s*(\{.*?\})\s*;\s*</script>", re.DOTALL)
+# The assignment is located first and the object matched from there once, so the
+# scan stays linear however often a hostile page repeats ``staticinfo_ds={``.
+_STATIC_START_RE = re.compile(r"\bstaticinfo_ds\s*=\s*(?=\{)")
+_STATIC_RE = re.compile(r"(\{.*?\})\s*;\s*</script>", re.DOTALL)
 _CLIENT_ROW_RE = re.compile(
     r"^\d{1,4},([0-9A-Fa-f]{12}),(0[xX][0-9A-Fa-f]{1,8}),\d{1,6}$"
 )
@@ -91,7 +94,7 @@ _END = r"\s*(?:;|(?=<))"
 def _load(text: str, message: str) -> Any:
     try:
         return json.loads(_to_json(text))
-    except ValueError as exc:
+    except (ValueError, RecursionError) as exc:
         raise ParseError(message) from exc
 
 
@@ -249,6 +252,9 @@ def build_ports(
 
     ``extras`` holds the parsed System Config sections by name; a section that
     has not been read yet leaves its fields at ``None``.
+
+    Raises:
+        ParseError: A section was read for another number of ports.
     """
     extra = extras or {}
     loop: LoopPrevention | None = extra.get("loop")
@@ -257,6 +263,14 @@ def build_ports(
     storm: tuple[tuple[StormRule, StormRule, StormRule], ...] | None = extra.get(
         "storm"
     )
+    per_port = (
+        None if loop is None else loop.port_states,
+        eee,
+        *(limits or ()),
+        storm,
+    )
+    if any(v is not None and len(v) != len(config.state) for v in per_port):
+        raise ParseError("port count")
     ports: list[PortData] = []
     for index, state in enumerate(config.state):
         ports.append(
@@ -301,7 +315,7 @@ def parse_ip_settings(body: str) -> bool:
 def _flag(value: Any, key: str) -> bool:
     """Return a 0/1 flag, possibly wrapped in a one element list."""
     value = _unwrap(value)
-    if isinstance(value, bool) or value not in {0, 1}:
+    if isinstance(value, bool) or not isinstance(value, int) or value not in {0, 1}:
         raise ParseError(key)
     return bool(value == 1)
 
@@ -465,7 +479,8 @@ def parse_static_clients(body: str, count: int) -> tuple[ClientEntry, ...]:
     removed later, when both tables are merged.
     """
     check_size(body)
-    match = _STATIC_RE.search(body)
+    start = _STATIC_START_RE.search(body)
+    match = None if start is None else _STATIC_RE.match(body, start.end())
     if match is None:
         raise ParseError("static clients")
     data = _load(match.group(1), "static clients")

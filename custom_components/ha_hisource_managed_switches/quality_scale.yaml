@@ -44,7 +44,7 @@ rules:
     comment: the event entity subscribes when added and unsubscribes with the entity
   entity-unique-id:
     status: done
-    comment: <mac>_port<N>_<key>
+    comment: <mac>_port<N>_<key>; client trackers <mac>_<client mac>
   has-entity-name:
     status: done
     comment: entity.py

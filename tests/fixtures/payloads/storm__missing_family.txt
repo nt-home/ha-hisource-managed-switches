@@ -1,0 +1,1 @@
+<script>var sc_info = {BCstate:[0,0,0,0,0],BCmode:[0,0,0,0,0],BCspeed:[0,0,0,0,0]};</script>

@@ -400,6 +400,8 @@ class OnlineSinceSensor(HiSourceEntity, SensorEntity):
 
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_entity_category = EntityCategory.DIAGNOSTIC
+    # The elapsed text changes every minute; recording it would fill the database.
+    _unrecorded_attributes = frozenset({"online_for"})
 
     def __init__(self, coordinator: HiSourceCoordinator) -> None:
         """Create the sensor."""

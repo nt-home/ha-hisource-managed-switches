@@ -549,3 +549,20 @@ async def test_pin_fetch_returns_the_fingerprint() -> None:
         AsyncMock(return_value=FP),
     ):
         assert await async_pin_certificate("switch.example.invalid", 443) == FP
+
+
+async def test_fetch_never_builds_a_context_on_the_event_loop() -> None:
+    """The certificate read reuses the context built when the module was imported."""
+    writer = MagicMock()
+    writer.get_extra_info.return_value = None
+    writer.wait_closed = AsyncMock()
+    opened = AsyncMock(return_value=(None, writer))
+    with (
+        patch.object(tls, "_fetch_context", side_effect=AssertionError("on loop")),
+        patch.object(tls.asyncio, "open_connection", opened),
+        pytest.raises(CannotConnectError),
+    ):
+        await tls.async_fetch_fingerprint("192.0.2.1", 443)
+    assert opened.await_args is not None
+    context = opened.await_args.kwargs["ssl"]
+    assert context.minimum_version >= ssl.TLSVersion.TLSv1_2

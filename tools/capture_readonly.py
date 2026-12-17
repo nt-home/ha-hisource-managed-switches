@@ -44,13 +44,20 @@ READ_PAGES = (
     "portCur.xml",
     "mibState.xml",
 )
-MAC_RE = re.compile(r"\b[0-9A-Fa-f]{2}([-:])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}\b")
+# Separated (aa-bb-.. or aa:bb:..) and bare 12-digit forms; the MAC table pages
+# use the bare form. Twelve-digit decimal values are redacted too (privacy first).
+MAC_RE = re.compile(
+    r"\b(?:[0-9A-Fa-f]{2}([-:])(?:[0-9A-Fa-f]{2}\1){4}[0-9A-Fa-f]{2}"
+    r"|[0-9A-Fa-f]{12})\b"
+)
 SN_RE = re.compile(r"(snStr\s*:\s*)(['\"])(.*?)\2")
 
 
 def redact(body: str) -> str:
     """Hide MAC addresses and serial numbers."""
-    body = MAC_RE.sub("AA-BB-CC-DD-EE-FF", body)
+    body = MAC_RE.sub(
+        lambda m: "AA-BB-CC-DD-EE-FF" if m.group(1) else "AABBCCDDEEFF", body
+    )
     return SN_RE.sub(r"\1\2REDACTED\2", body)
 
 

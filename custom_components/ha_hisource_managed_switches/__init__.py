@@ -19,6 +19,7 @@ from .application.factory import create_adapter
 from .application.issues import sync_certificate_changed_issue, sync_certificate_issue
 from .const import (
     CONF_AREA_ID,
+    CONFIG_ENTRY_MINOR_VERSION,
     DEFAULT_SLOW_INTERVAL,
     DOMAIN,
     OPT_CLIENT_EVENTS,
@@ -27,6 +28,7 @@ from .const import (
     PLATFORMS,
 )
 from .coordinator import HiSourceConfigEntry, HiSourceCoordinator
+from .domain.clients import tracker_unique_id
 from .domain.errors import (
     CertificateError,
     CertificateMismatchError,
@@ -53,8 +55,27 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_migrate_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> bool:
-    """Accept current entries and refuse entries from a newer major version."""
-    return entry.version <= 1
+    """Refuse a newer major version; 1.2 scopes client trackers to the switch.
+
+    Trackers used the bare client MAC as unique id, so two switches that saw the
+    same client fought over one registry entry. The entity ids are kept, and a
+    repeated run changes nothing.
+    """
+    if entry.version > 1:
+        return False
+    if entry.minor_version < CONFIG_ENTRY_MINOR_VERSION:
+        prefix = tracker_unique_id(entry.unique_id, "")
+
+        def _scope(item: er.RegistryEntry) -> dict[str, str] | None:
+            if item.domain != "device_tracker" or item.unique_id.startswith(prefix):
+                return None
+            return {"new_unique_id": tracker_unique_id(entry.unique_id, item.unique_id)}
+
+        await er.async_migrate_entries(hass, entry.entry_id, _scope)
+        hass.config_entries.async_update_entry(
+            entry, minor_version=CONFIG_ENTRY_MINOR_VERSION
+        )
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> None:

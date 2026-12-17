@@ -37,6 +37,11 @@ def _fetch_context() -> ssl.SSLContext:
     return context
 
 
+# Built once at import, which Home Assistant runs in its import executor, so no
+# SSL context is ever created on the event loop. It is only read afterwards.
+_FETCH_CONTEXT = _fetch_context()
+
+
 async def async_fetch_fingerprint(host: str, port: int) -> str:
     """Connect once and return the fingerprint of the certificate presented.
 
@@ -46,7 +51,7 @@ async def async_fetch_fingerprint(host: str, port: int) -> str:
     try:
         async with asyncio.timeout(FETCH_TIMEOUT_SECONDS):
             _reader, writer = await asyncio.open_connection(
-                host, port, ssl=_fetch_context()
+                host, port, ssl=_FETCH_CONTEXT
             )
     except (TimeoutError, OSError, ssl.SSLError) as exc:
         raise CannotConnectError from exc

@@ -7,6 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.1] - 2026-12-17
+
+### Changed
+
+- Changed the README for the version 1.5.1 badge and the performance and soak suite command
+- Changed the version to 1.5.1 in `manifest.json` and `pyproject.toml`
+
+### Fixed
+
+- Fixed the bus event lookup of the switch device to use `async_get_device_by_identifier`, replacing the `async_get_device` call that Home Assistant deprecated
+- Fixed refreshes that accepted another switch at the configured address: the refresh now fails with `wrong_device` and every write is refused until the configured switch answers again
+- Fixed presence trackers that counted static MAC bindings as present; only learned addresses make a client home
+- Fixed tracker unique ids colliding between two switches that see the same client; ids are now `<switch mac>_<client mac>` and existing entries are migrated in place (config entry 1.2), keeping their entity ids
+- Fixed port events fired by the refresh that ends an outage being written as unavailable; port event entities now stay available while their port exists
+- Fixed a request sent after the client closed raising an untranslated `RuntimeError`; it is now a connection error
+- Fixed a reboot that never comes back suppressing the unreachable and offline events forever and refusing every later reboot; past the 180 second window the switch is reported offline and waiting callers get `reboot_not_confirmed`
+- Fixed the certificate read creating its SSL context on the event loop
+- Fixed port data raising `IndexError` when the port count changes; cached System Config pages are read again for the new count
+- Fixed the per-tracker linear port lookup with one index per snapshot and excluded the minute-by-minute `online_for` attribute from the recorder
+- Fixed the `SwitchPort.async_fetch` contract text, which promised at most three requests per refresh
+
+### Security
+
+- Fixed two presses of Reboot at the same moment sending the reboot command twice
+- Fixed parsers to fail closed on non-integer flags, JSON recursion errors and System Config pages of another port count, and extended the hostile payload corpus to every parser
+- Fixed a quadratic scan of the MAC configuration page on repeated `staticinfo_ds={` assignments
+- Fixed the body size limit to count bytes and fail closed, so a truncated multi-byte body is never parsed
+- Fixed the setup probe to finish within 30 seconds in total (`PROBE_TIMEOUT_SECONDS`)
+- Fixed "Track all clients" registering an unlimited number of trackers; at most 512 are registered per switch
+- Fixed the capture tools to redact bare 12-digit MAC addresses and to redact the MAC page capture
+
 ## [1.5.0] - 2026-12-14
 
 ### Added
@@ -351,7 +382,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.1...HEAD
+[1.5.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.1...v1.4.2
 [1.4.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.0...v1.4.1

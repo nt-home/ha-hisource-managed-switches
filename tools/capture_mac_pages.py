@@ -8,8 +8,8 @@ called. The password comes from the environment or a hidden prompt.
     HISOURCE_URL=https://switch.example.org \
         .venv/bin/python tools/capture_mac_pages.py capture
 
-Files are saved unredacted under the output directory (git-ignored); redact the
-MAC addresses before turning one into a test fixture.
+Files are saved under the output directory (git-ignored) with MAC addresses and
+serial numbers redacted by ``capture_readonly.redact``.
 """
 
 from __future__ import annotations
@@ -33,6 +33,7 @@ from custom_components.ha_hisource_managed_switches.domain.validation import (  
 from custom_components.ha_hisource_managed_switches.infrastructure.client import (  # noqa: E402
     HiSourceClient,
 )
+from tools.capture_readonly import redact  # noqa: E402
 
 PAGES = (
     ("/security_Macaddress.html", None),
@@ -75,7 +76,9 @@ async def main() -> int:
                 print(f"ERR  {path}: {type(exc).__name__} <- {exc.__cause__!r}")
                 continue
             name = path.strip("/").replace("/", "_")
-            await asyncio.to_thread((out / name).write_text, body, encoding="utf-8")
+            await asyncio.to_thread(
+                (out / name).write_text, redact(body), encoding="utf-8"
+            )
             print(f"ok   {len(body):6d} bytes  {path}")
             await asyncio.sleep(1)
     finally:

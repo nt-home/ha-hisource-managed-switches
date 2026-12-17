@@ -477,3 +477,25 @@ async def test_close_logs_out_after_a_half_finished_login(
     await client.close()
     assert len(emu.calls("/logout.cgi")) == 1
     assert emu.sessions == set()
+
+
+async def test_oversized_multibyte_body_fails_closed(make_client: Factory) -> None:
+    """The limit counts bytes: a truncated multi-byte body is never parsed."""
+    client, emu = await make_client()
+    emu.overrides["/mibState.xml"] = "é".encode() * MAX_BODY_BYTES
+    with pytest.raises(ParseError, match="oversized"):
+        await client.request("/mibState.xml")
+
+
+async def test_request_after_close_is_a_connection_error(make_client: Factory) -> None:
+    """A request queued behind close() never leaks aiohttp's RuntimeError."""
+    client, emu = await make_client()
+    await client.request("/portCur.xml")
+    pending = asyncio.ensure_future(client.request("/mibState.xml"))
+    await client.close()
+    with pytest.raises(CannotConnectError):
+        await pending
+    with pytest.raises(CannotConnectError):
+        await client.request("/portCur.xml")
+    await client.close()
+    assert len(emu.calls("/logout.cgi")) == 1

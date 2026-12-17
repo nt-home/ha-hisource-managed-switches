@@ -1,0 +1,1 @@
+<script>var eeeinfo_ds = {enable_bit:true,portNum:5};</script>

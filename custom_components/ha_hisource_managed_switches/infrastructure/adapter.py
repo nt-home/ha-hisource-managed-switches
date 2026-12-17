@@ -7,7 +7,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
-from ..domain.clients import detect_uplink, merge_clients
+from ..domain.clients import CLIENT_MAX_ENTRIES, detect_uplink, merge_clients
 from ..domain.errors import (
     CannotConnectError,
     FeatureConflictError,
@@ -66,7 +66,6 @@ PATH_CLIENTS = "/dynamicmacentry.xml"
 CLIENT_PAGE_SIZE = 64
 CLIENT_PAGE_REQUESTS = 4
 CLIENT_MAX_POLLS = 12
-CLIENT_MAX_ENTRIES = 512
 CLIENT_POLL_DELAY_SECONDS = 0.25
 PATH_PORT_SETTING_WRITE = "/port_setting.cgi"
 PATH_CLEAR_COUNTERS = "/clear_mib_counter.cgi"
@@ -121,6 +120,8 @@ class HiSourceAdapter:
         self._sections: dict[str, Any] = {}
         self._section_due: dict[str, float] = {}
         self._sections_loaded = False
+        # Port count the cached sections were read for.
+        self._sections_count: int | None = None
         # Last complete MAC table; kept when a scan fails so clients never flap.
         self._clients: tuple[ClientEntry, ...] | None = None
         # Last Jumbo Frame size seen enabled; used when the feature is turned on
@@ -146,6 +147,8 @@ class HiSourceAdapter:
         count = len(config.state)
         status = parse_port_status(await self._client.request(PATH_PORT_STATUS), count)
         counters = parse_counters(await self._client.request(PATH_COUNTERS), count)
+        if count != self._sections_count:
+            self._reset_sections(count)
         # The refresh that renewed the identity page skips the System Config
         # pages, so no refresh exceeds the documented request budget.
         if not identity_renewed or not self._sections_loaded:
@@ -194,6 +197,13 @@ class HiSourceAdapter:
             _LOGGER.debug("The MAC address table could not be read")
             return
         _LOGGER.debug("The MAC address table scan did not finish")
+
+    def _reset_sections(self, count: int) -> None:
+        """Drop the sections read for another port count; all are read again."""
+        self._sections.clear()
+        self._section_due.clear()
+        self._sections_loaded = False
+        self._sections_count = count
 
     async def _refresh_sections(self, count: int) -> None:
         """Read the System Config pages that are due: all at setup, then one each.

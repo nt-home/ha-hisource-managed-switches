@@ -653,3 +653,51 @@ def test_real_loop_page_reports_spanning_tree_off() -> None:
     """The captured page of the reference unit has spanning tree off."""
     loop = parser.parse_loop_prevention(real("cfg_LoopPreventionRpm"), 5)
     assert loop.stp_enabled is False
+
+
+def _six_port_pages(emulator: SwitchEmulator) -> None:
+    """Make the port pages describe six ports instead of five."""
+    six = "[1,1,1,1,1,1]"
+    emulator.overrides["/sys_portsetting.html"] = (
+        f"<script>var all_info = {{state:{six},spd_cfg:[0,0,0,0,0,0],"
+        f"mode_cfg:[2,2,2,2,2,2],fc_cfg:[0,0,0,0,0,0],ability:{six},"
+        "trunk_info:[0,0,0,0,0,0]};</script>"
+    )
+    emulator.overrides["/portCur.xml"] = "&".join(["1,1,1,1,1,1,"] * 4) + "&"
+    emulator.overrides["/mibState.xml"] = ";".join(["1,2,3,4,5,6,"] * 4)
+
+
+@pytest.mark.usefixtures("socket_enabled")
+async def test_port_count_change_drops_the_cached_sections(rig: Rig) -> None:
+    """Sections cached for another port count are read again, never indexed."""
+    adapter, emulator = rig
+    first = await adapter.async_fetch()
+    assert [p.eee_enabled for p in first.ports] == [True] * 5
+    _six_port_pages(emulator)
+    emulator.requests.clear()
+    snapshot = await adapter.async_fetch()
+    assert len(snapshot.ports) == 6
+    # The five port System Config pages no longer fit and stay unknown.
+    assert all(p.eee_enabled is None for p in snapshot.ports)
+    assert all(p.loop_state is None for p in snapshot.ports)
+    assert sorted(_section_calls(emulator)) == sorted(
+        path for path, _ in SECTION_PAGES.values()
+    )
+
+
+def test_build_ports_rejects_sections_of_another_port_count() -> None:
+    """A section that does not match the port count fails closed."""
+    config = parser.parse_port_config(real("sys_portsetting"))
+    status = [[1] * 5, [3] * 5, [1] * 5, [1] * 5]
+    counters = [[1] * 5, [2] * 5, [3] * 5, [4] * 5]
+    for extras in (
+        {"eee": (True,) * 4},
+        {"speed_limit": ((0,) * 5, (0,) * 4)},
+        {"loop": parser.parse_loop_prevention(real("cfg_LoopPreventionRpm"), 5)},
+        {"storm": parser.parse_storm(real("security_StormControlRpm"), 5)[:3]},
+    ):
+        if "loop" in extras:
+            loop = extras["loop"]
+            extras = {"loop": replace(loop, port_states=(0,) * 3)}  # type: ignore[arg-type]
+        with pytest.raises(ParseError):
+            parser.build_ports(config, status, counters, extras)

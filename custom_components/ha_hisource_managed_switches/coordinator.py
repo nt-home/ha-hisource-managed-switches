@@ -41,6 +41,7 @@ from .domain.errors import (
     ParseError,
     ProtectedPortError,
     RebootPendingError,
+    UnsupportedDeviceError,
 )
 from .domain.events import ClientTracker, UplinkTracker, diff_snapshots
 from .domain.models import Snapshot
@@ -110,6 +111,9 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         self._unreachable = False
         self._offline_announced = False
         self.online_since: datetime | None = None
+        # Set while the last refresh found another switch at the address; every
+        # write is refused until the configured switch answers again.
+        self._wrong_device = False
 
     @property
     def protected_ports(self) -> frozenset[int]:
@@ -167,7 +171,13 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         payload: dict[str, Any] = {"type": event_type, **data}
         mac = self.config_entry.unique_id
         registry = dr.async_get(self.hass)
-        device = registry.async_get_device(identifiers={(DOMAIN, mac)}) if mac else None
+        device = (
+            registry.async_get_device_by_identifier(
+                (DOMAIN, mac), self.config_entry.entry_id
+            )
+            if mac
+            else None
+        )
         if device is not None:
             payload["device_id"] = device.id
             payload["device_name"] = device.name_by_user or device.name
@@ -201,6 +211,7 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         async with self._op_lock:
             try:
                 snapshot = await self.client.async_fetch()
+                self._check_device(snapshot)
             except InvalidAuthError as exc:
                 audit("authentication", "failure", self.config_entry.entry_id)
                 self._mark_answered()
@@ -229,6 +240,24 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             for event in self._clients.observe(snapshot.learned_clients):
                 self._emit_client(event)
         return snapshot
+
+    def _check_device(self, snapshot: Snapshot) -> None:
+        """Remember whether the configured switch answered; refuse another one.
+
+        Raises:
+            UnsupportedDeviceError: Another switch answers at the address.
+        """
+        self._wrong_device = snapshot.identity.mac != self.config_entry.unique_id
+        self._require_device()
+
+    def _require_device(self) -> None:
+        """Refuse an operation while another switch answers at the address.
+
+        Raises:
+            UnsupportedDeviceError: The last refresh found another switch.
+        """
+        if self._wrong_device:
+            raise UnsupportedDeviceError("wrong device")
 
     def _mark_answered(self) -> None:
         """Record that the switch answered, even if only with a refusal."""
@@ -279,9 +308,30 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             seconds=BACKOFF_BASE_SECONDS if pending else self._base
         )
 
+    def _expire_reboot(self) -> None:
+        """End a pending reboot whose confirmation window has passed.
+
+        A switch that stays silent past ``REBOOT_CONFIRM_SECONDS`` is reported like
+        any other unreachable switch, and the waiting callers learn that the reboot
+        was not confirmed, so a new reboot is accepted again.
+        """
+        if not self._rebooting or time.monotonic() < self._reboot_deadline:
+            return
+        self._rebooting = False
+        for waiter in self._reboot_waiters:
+            if not waiter.done():
+                waiter.set_result("failed")
+        if self.consecutive_failures > DEGRADED_AFTER_FAILURES:
+            # The usual announcement at the threshold was held back by the reboot.
+            self._emit_device("device_unreachable")
+        if self._unreachable and not self._offline_announced:
+            self._offline_announced = True
+            self._emit_device("node_offline")
+
     def _register_failure(self, exc: DeviceError) -> None:
         self.consecutive_failures += 1
         self._reboot_outage = self._reboot_outage or self._rebooting
+        self._expire_reboot()
         self.last_error_class = type(exc).__name__
         if self.consecutive_failures == DEGRADED_AFTER_FAILURES:
             _LOGGER.warning(
@@ -358,6 +408,7 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
 
     async def _async_apply(self, requests: Mapping[int, bool]) -> None:
         async with self._op_lock:
+            self._require_device()
             confirmed: tuple[bool, ...] | None = None
             for value in (True, False):
                 ports = sorted(p for p, enabled in requests.items() if enabled is value)
@@ -387,6 +438,7 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         audit(action, "requested", entry_id, user_id)
         try:
             async with self._op_lock:
+                self._require_device()
                 result = await call()
         except DeviceError:
             audit(action, "failure", entry_id, user_id)
@@ -456,6 +508,7 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         audit("clear_counters", "requested", entry_id, user_id)
         try:
             async with self._op_lock:
+                self._require_device()
                 await self.client.async_clear_counters(
                     [p.number for p in self.data.ports]
                 )
@@ -476,26 +529,29 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         when no sign of the reboot is seen.
         """
         entry_id = self.config_entry.entry_id
-        if self._rebooting:
-            audit("reboot", "denied", entry_id, user_id)
-            raise RebootPendingError
-        audit("reboot", "requested", entry_id, user_id)
-        try:
-            async with self._op_lock:
+        # The pending check and the command share the operation lock, so two
+        # presses at the same moment can never send the command twice.
+        async with self._op_lock:
+            if self._rebooting:
+                audit("reboot", "denied", entry_id, user_id)
+                raise RebootPendingError
+            audit("reboot", "requested", entry_id, user_id)
+            try:
+                self._require_device()
                 await self.client.async_reboot()
-        except DeviceError:
-            audit("reboot", "failure", entry_id, user_id)
-            raise
+            except DeviceError:
+                audit("reboot", "failure", entry_id, user_id)
+                raise
+            self._rebooting = True
+            self._reboot_outage = False
+            self._reboot_baseline = _counter_total(self.data)
+            self._reboot_deadline = time.monotonic() + REBOOT_CONFIRM_SECONDS
         audit("reboot", "success", entry_id, user_id)
         waiter: asyncio.Future[str] | None = None
         if wait_timeout is not None:
             waiter = self.hass.loop.create_future()
             self._reboot_waiters.append(waiter)
         self._emit_device("node_reboot_requested")
-        self._rebooting = True
-        self._reboot_outage = False
-        self._reboot_baseline = _counter_total(self.data)
-        self._reboot_deadline = time.monotonic() + REBOOT_CONFIRM_SECONDS
         self.last_update_success = False
         self.async_update_listeners()
         self.update_interval = timedelta(seconds=BACKOFF_BASE_SECONDS)
@@ -537,4 +593,6 @@ def _error_key(exc: DeviceError) -> str:
         return "certificate_error"
     if isinstance(exc, MaxSessionsError):
         return "max_sessions"
+    if isinstance(exc, UnsupportedDeviceError):
+        return "wrong_device"
     return "cannot_connect"

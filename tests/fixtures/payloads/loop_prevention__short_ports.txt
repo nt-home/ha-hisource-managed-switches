@@ -1,0 +1,1 @@
+<script>var lpEn = [1];var recTime = ['00:00'];var portState = [0,0];</script>

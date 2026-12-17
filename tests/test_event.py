@@ -6,8 +6,9 @@ from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, EventStateChangedData, HomeAssistant
 from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_state_change_event
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_hisource_managed_switches.domain.errors import (
@@ -152,12 +153,12 @@ async def test_authentication_failed_event(
 async def test_device_event_available_during_outage(
     hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
 ) -> None:
-    """The device event entity stays available; port events do not."""
+    """The device and port event entities stay available to keep their history."""
     fake_port.async_fetch.side_effect = CannotConnectError
     await loaded.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert hass.states.get(DEVICE).state != "unavailable"  # type: ignore[union-attr]
-    assert hass.states.get(_port(1)).state == "unavailable"  # type: ignore[union-attr]
+    assert hass.states.get(_port(1)).state != "unavailable"  # type: ignore[union-attr]
 
 
 async def test_listeners_removed_on_unload(
@@ -182,3 +183,33 @@ async def test_entity_id_rename_keeps_listener(
     await loaded.runtime_data.async_refresh()
     await hass.async_block_till_done()
     assert _attrs(hass, new_id)["event_type"] == "link_down"
+
+
+async def test_port_event_after_an_outage_is_not_written_as_unavailable(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """A change seen by the refresh that ends an outage reaches automations.
+
+    Automations on event entities skip changes that come from ``unavailable``, so
+    the port event fired inside that refresh must be written while available.
+    """
+    coordinator = loaded.runtime_data
+    fake_port.async_fetch.side_effect = CannotConnectError
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    changes: list[Event[EventStateChangedData]] = []
+    async_track_state_change_event(hass, [_port(1)], changes.append)
+    fake_port.async_fetch.side_effect = None
+    fake_port.async_fetch.return_value = make_snapshot(link=(0, 1, 1, 0, 1))
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    fired = [
+        c
+        for c in changes
+        if (new := c.data["new_state"]) is not None
+        and new.attributes.get("event_type") == "link_down"
+    ]
+    assert fired
+    old = fired[0].data["old_state"]
+    assert old is not None
+    assert old.state != "unavailable"
