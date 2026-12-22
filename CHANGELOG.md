@@ -36,6 +36,10 @@ Minimum Home Assistant version: 2026.11.0.
 - Fixed the session slot on the switch staying in use after a half-finished login and after Home Assistant stops
 - Fixed the CI test environment by pinning `habluetooth` to the version Home Assistant 2026.12.0 uses; version 10 breaks the test plugin
 
+### Security
+
+- Added the exception EXC-04 to `SECURITY.md` and the CI scan for CVE-2026-137940 in pillow, which Home Assistant pins without a fixed release; only the test environment uses it
+
 ## [1.5.1] - 2026-12-17
 
 ### Changed

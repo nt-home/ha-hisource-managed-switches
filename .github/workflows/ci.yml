@@ -49,8 +49,9 @@ jobs:
       - name: Performance and soak suite
         run: pytest -m "perf or soak" --no-cov
       - name: Advisory scan of the environment
-        # EXC-03 in SECURITY.md: orjson is pinned by Home Assistant, no fix exists.
-        run: pip-audit --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406
+        # EXC-03 and EXC-04 in SECURITY.md: orjson and pillow are pinned by Home
+        # Assistant, no fix exists.
+        run: pip-audit --ignore-vuln PYSEC-2026-4403 --ignore-vuln PYSEC-2026-4404 --ignore-vuln PYSEC-2026-4405 --ignore-vuln PYSEC-2026-4406 --ignore-vuln CVE-2026-137940
       - name: Advisory scan of the runtime requirements
         run: |
           python3 -c "import json;print('\n'.join(json.load(open('custom_components/ha_hisource_managed_switches/manifest.json'))['requirements']))" > runtime-requirements.txt
