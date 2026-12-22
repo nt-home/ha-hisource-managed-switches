@@ -1,5 +1,5 @@
 # HiSource Managed Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.5.2-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.5.3-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connection and Availability sensors, System Information and System Config diagnostics, reboot and counter-reset buttons, a Network clients count with optional client join and leave events and presence trackers, and automation events.
 
@@ -86,7 +86,7 @@ The integration is configured through the Home Assistant user interface (config 
 - **Known limitations.**
   - The switch serves HTTP only, so the login and the session cookie cross the network unencrypted unless a TLS proxy is in front. Place the switch on an isolated management network.
   - The switch allows only a few open sessions. The integration holds one and logs out on unload and when Home Assistant stops; close other browser sessions if setup reports no free session.
-  - Reboot sends one command and then checks that the switch really rebooted: an outage, or traffic counters that start over, counts as proof (verified on hardware, where the switch answers again within seconds). It checks again within seconds, whatever the status refresh interval. A refusal, such as the session limit, is no proof, and a login that is rejected while the switch boots is tried again. With no proof after 180 seconds the `node_reboot_failed` event fires; a switch that is still silent then is reported as unreachable and offline, and a new reboot is accepted. A second press while a reboot is pending is refused. The Reboot and Purge counters buttons stay available during a reboot.
+  - Reboot sends one command and then checks that the switch really rebooted: an outage, or traffic counters that start over, counts as proof (verified on hardware, where the switch answers again within seconds). It checks again within seconds, whatever the status refresh interval. A refusal, such as the session limit, is no proof, and a login that is rejected while the switch boots is tried again. With no proof after 180 seconds the `node_reboot_failed` event fires; a switch that is still silent then is reported as unreachable and offline, and a new reboot is accepted. A `reboot_node` call with `wait_for_online` keeps waiting for a switch that went down until its own `timeout`. A second press while a reboot is pending is refused. The Reboot and Purge counters buttons stay available during a reboot.
   - The uplink port is inferred, because the switch has no uplink setting: it is the port with a link that carries the most learned MAC addresses that are not static bindings. A tie or an empty table keeps the last known port (unknown at first), and a change must hold for two refreshes.
   - The Cloud Connection page is read only and never changed.
   - Clients are the static bindings plus the MAC addresses the switch has learned, so they include other network devices (routers, access points, other switches) and carry no names or IP addresses; the events and trackers use the MAC address. Trackers follow only learned addresses (a static binding alone never makes a client home), and at most 512 trackers are registered per switch. A switch keeps an address for about five minutes after the device goes quiet, so a disconnect shows up with that delay, on top of the two refreshes a change must hold before an event fires. The first table after a start fires no events.
@@ -107,13 +107,13 @@ The integration is configured through the Home Assistant user interface (config 
 
 The integration publishes events for automations in three ways: event entities (`event.<switch>_device_events` and `event.<switch>_port_<N>_events`), the bus event `ha_hisource_managed_switches_event`, and the Activity card of the device. It also registers the administrator-only actions `ha_hisource_managed_switches.reboot_node`, `ha_hisource_managed_switches.refresh_now` and `ha_hisource_managed_switches.rotate_secret_key`.
 
-**Reboot node action or Reboot button.** Both send the same single command, are administrator only, are audit logged, fire the same `node_reboot_requested` event and refuse a second reboot while one is pending. The action (shown as `HiSource Managed Switches: Reboot node`) works like `ha_linksys_velop.reboot_node`: it takes several switches at once and can wait; the button returns as soon as the switch accepts the command.
+**Reboot node action or Reboot button.** Both send the same single command, are administrator only, are audit logged, fire the same `node_reboot_requested` event and refuse a second reboot while one is pending. The action (shown as `HiSource Managed Switches: Reboot node`) works like `ha_linksys_routers.reboot_node`: it takes several switches at once and can wait; the button returns as soon as the switch accepts the command.
 
 | Field             | Required | Default | Description                                                                                                                          |
 | ----------------- | -------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------ |
 | `device_id`       | yes      |         | One or more HiSource switches, chosen with the device selector                                                                       |
-| `wait_for_online` | no       | off     | Finish only once every selected switch is confirmed back (an outage or counters that start over); fails if no sign of a reboot is seen |
-| `timeout`         | no       | 300     | Seconds to wait, 30 to 1800; used only with `wait_for_online`; the call fails with `reboot_wait_timeout` when a switch is not back in time |
+| `wait_for_online` | no       | off     | Finish only once every selected switch is confirmed back (an outage or counters that start over); fails after 180 seconds if no sign of a reboot is seen |
+| `timeout`         | no       | 300     | Seconds to wait, 30 to 1800; used only with `wait_for_online`; the call fails with `reboot_wait_timeout` when a switch is not back in time. A switch that went down is checked every 10 seconds for the whole time |
 
 A device that is not a loaded HiSource switch rejects the whole call (`unknown_node`) before any switch reboots.
 
@@ -247,7 +247,6 @@ Example: reboot a switch with the action, wait for it to return and then notify:
 ```yaml
 actions:
   - action: ha_hisource_managed_switches.reboot_node
-    continue_on_error: true
     data:
       device_id:
         - 0123456789abcdef0123456789abcdef
@@ -258,7 +257,9 @@ actions:
       message: "The dining switch is back"
 ```
 
-Example: reboot a switch every night and notify when it is back:
+A failed wait stops the automation, so the notification is sent only when the switch is back. In the automation editor choose the action `HiSource Managed Switches: Reboot node`; the Reboot button of the device has no such settings.
+
+Example: reboot a switch every night, notify when it is back, and notify when the uplink moves:
 
 ```yaml
 automation:
@@ -267,17 +268,12 @@ automation:
       - trigger: time
         at: "03:30:00"
     actions:
-      - action: button.press
-        target:
-          entity_id: button.dining_switch_reboot
-  - alias: Reboot finished
-    triggers:
-      - trigger: state
-        entity_id: event.dining_switch_device_events
-    conditions:
-      - condition: template
-        value_template: "{{ trigger.to_state.attributes.event_type == 'node_rebooted' }}"
-    actions:
+      - action: ha_hisource_managed_switches.reboot_node
+        data:
+          device_id:
+            - 0123456789abcdef0123456789abcdef
+          wait_for_online: true
+          timeout: 600
       - action: notify.notify
         data:
           message: "The dining switch rebooted"
@@ -296,6 +292,8 @@ automation:
             {{ trigger.to_state.attributes.previous }} to port
             {{ trigger.to_state.attributes.new }}
 ```
+
+**Upgrading to 1.5.3.** `reboot_node` with `wait_for_online` now waits up to the `timeout` you set for a switch that went down; it used to fail after 180 seconds. Nothing else changes.
 
 **Upgrading to 1.5.2.** No entity, event or option is renamed. A change that the switch does not apply now fails instead of being reported as done, so an automation that must go on after such a failure needs `continue_on_error`. Devices of clients that no tracker uses are removed while Track all clients is off.
 

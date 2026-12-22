@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.3] - 2026-12-22
+
+Minimum Home Assistant version: 2026.11.0.
+
+### Changed
+
+- Changed the README examples for `reboot_node`: they notify only when the switch is back, and the nightly reboot uses the action instead of the button
+- Changed the switch interaction instructions to describe the wait and its fixed check interval
+- Changed the version to 1.5.3 in `manifest.json` and `pyproject.toml`
+
+### Fixed
+
+- Fixed `reboot_node` with `wait_for_online` failing after 180 seconds although a longer `timeout` was set; it now waits for a switch that went down until its own timeout, as `ha_linksys_routers.reboot_node` does
+- Fixed the return of the switch being noticed too late during such a wait: it is checked every 10 seconds instead of at growing intervals
+- Fixed a login rejected late in a slow boot starting a reauthentication while `reboot_node` still waits
+
 ## [1.5.2] - 2026-12-22
 
 Minimum Home Assistant version: 2026.11.0.
@@ -415,7 +431,8 @@ Minimum Home Assistant version: 2026.11.0.
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.2...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.3...HEAD
+[1.5.3]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.2...v1.5.0

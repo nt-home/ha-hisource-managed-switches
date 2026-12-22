@@ -62,7 +62,7 @@ MAX_BACKOFF_SECONDS = 300
 DEGRADED_AFTER_FAILURES = 3
 # A reboot counts as failed when the switch showed no sign of it in this time.
 REBOOT_CONFIRM_SECONDS = 180
-# Wait for online of the reboot_node action, as in ha-linksys-velop.
+# Wait for online of the reboot_node action, as in ha-linksys-routers.
 REBOOT_WAIT_DEFAULT_SECONDS = 300
 REBOOT_WAIT_MIN_SECONDS = 30
 REBOOT_WAIT_MAX_SECONDS = 1800
