@@ -701,3 +701,14 @@ def test_build_ports_rejects_sections_of_another_port_count() -> None:
             extras = {"loop": replace(loop, port_states=(0,) * 3)}  # type: ignore[arg-type]
         with pytest.raises(ParseError):
             parser.build_ports(config, status, counters, extras)
+
+
+@pytest.mark.usefixtures("socket_enabled")
+async def test_jumbo_size_seen_by_a_refresh_is_restored(rig: Rig) -> None:
+    """Turning the feature on again uses the last size any page read showed."""
+    adapter, emulator = rig
+    emulator.jumbo = (1, 10)
+    await adapter.async_fetch()
+    emulator.jumbo = (0, 0)  # turned off on the switch itself
+    result = await adapter.async_set_jumbo_frame(enabled=True)
+    assert (result.enabled, result.mtu_kb) == (True, 12)

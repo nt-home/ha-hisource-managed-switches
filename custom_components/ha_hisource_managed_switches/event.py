@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.event import EventEntity
-from homeassistant.core import callback
+from homeassistant.core import Context, callback
 
 from .const import CLIENT_EVENT_TYPES, DEVICE_EVENT_TYPES, PORT_EVENT_TYPES
 from .entity import HiSourceEntity
@@ -53,8 +53,13 @@ class _BaseEvent(HiSourceEntity, EventEntity):
         """Opt in to in-place entity_id changes; nothing is keyed on the id."""
         super().async_entity_id_changed(old_entity_id)
 
-    def _handle_event(self, port: int, event_type: str, data: dict[str, Any]) -> None:
+    def _handle_event(
+        self, port: int, event_type: str, data: dict[str, Any], context: Context | None
+    ) -> None:
         if self._matches(port) and event_type in self.event_types:
+            # Always set one: the entity keeps its last context for some seconds,
+            # which would blame an earlier caller for a change it did not make.
+            self.async_set_context(context or Context())
             self._trigger_event(event_type, data)
             self.async_write_ha_state()
 
@@ -72,9 +77,9 @@ class PortEvent(_BaseEvent):
     def available(self) -> bool:
         """Stay available while the port exists, so outage-ending events count.
 
-        Events of the refresh that ends an outage are fired before the
-        coordinator marks the refresh a success; an entity tied to that flag
-        would write them as ``unavailable``, which automations skip.
+        An entity tied to the last refresh would go ``unavailable`` in an outage
+        and come back with its old event, which automations and the Activity card
+        would take for a new one.
         """
         return self.port_data is not None
 

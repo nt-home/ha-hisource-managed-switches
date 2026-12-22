@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -40,7 +41,7 @@ from .domain.errors import (
 from .services import async_register_actions
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import Event, HomeAssistant
     from homeassistant.helpers.typing import ConfigType
 
     from .domain.models import DeviceIdentity
@@ -96,6 +97,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: HiSourceConfigEntry) -> 
     client = create_adapter(hass, settings, slow_minutes * 60)
     del settings
     entry.async_on_unload(client.async_close)
+
+    async def _async_logout(_event: Event) -> None:
+        """Free the session slot; Home Assistant stops without unloading entries."""
+        await client.async_close()
+
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, _async_logout)
+    )
     try:
         identity = await client.async_get_identity()
     except InvalidAuthError as exc:
@@ -170,6 +179,31 @@ def _prune_client_entities(hass: HomeAssistant, entry: HiSourceConfigEntry) -> N
             and not track_on
         ):
             registry.async_remove(item.entity_id)
+    if not track_on:
+        _prune_client_devices(hass, entry)
+
+
+def _is_switch(device: dr.DeviceEntry, entry: HiSourceConfigEntry) -> bool:
+    """Return True for the device of the switch itself, not one of its clients."""
+    return (DOMAIN, entry.unique_id) in device.identifiers
+
+
+def _prune_client_devices(hass: HomeAssistant, entry: HiSourceConfigEntry) -> None:
+    """Remove the devices of clients that no tracker uses any more."""
+    devices = dr.async_get(hass)
+    entities = er.async_get(hass)
+    for device in dr.async_entries_for_config_entry(devices, entry.entry_id):
+        if not _is_switch(device, entry) and not er.async_entries_for_device(
+            entities, device.id, include_disabled_entities=True
+        ):
+            devices.async_remove_device(device.id)
+
+
+async def async_remove_config_entry_device(
+    hass: HomeAssistant, entry: HiSourceConfigEntry, device: dr.DeviceEntry
+) -> bool:
+    """Let the user delete a client that is gone, but never the switch itself."""
+    return not _is_switch(device, entry)
 
 
 # Read-only diagnostics that became controls in the Configuration card: platform and

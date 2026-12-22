@@ -321,6 +321,7 @@ async def test_features_need_an_administrator(
     entity: str,
 ) -> None:
     """Read only users are refused before any write; administrators may write."""
+    fake_port.async_set_jumbo_frame.return_value = JumboFrame(False, None)
     read_only = Context(user_id=hass_read_only_user.id)  # type: ignore[attr-defined]
     with pytest.raises(Unauthorized):
         await _call(hass, SERVICE_TURN_OFF, entity, read_only)

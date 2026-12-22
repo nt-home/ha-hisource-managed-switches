@@ -176,11 +176,11 @@ class HiSourceAdapter:
             await self._client.request(PATH_CLIENTS_START, _scan_params(first=True))
             page = 0
             for poll in range(CLIENT_MAX_POLLS):
-                complete, rows = parse_clients(
+                complete, rows, found = parse_clients(
                     await self._client.request(PATH_CLIENTS), count, own_mac
                 )
-                page += len(rows)
-                entries.extend(rows)
+                page += rows
+                entries.extend(found)
                 if len(entries) > CLIENT_MAX_ENTRIES:
                     raise ParseError("clients")
                 if complete:
@@ -221,7 +221,7 @@ class HiSourceAdapter:
         for name in due[:limit]:
             path, parse = SECTION_PAGES[name]
             try:
-                self._sections[name] = parse(await self._client.request(path), count)
+                value = parse(await self._client.request(path), count)
             except ParseError:
                 _LOGGER.debug("System Config page %s could not be parsed", path)
                 self._section_due[name] = time.monotonic() + SECTION_RETRY_SECONDS
@@ -230,7 +230,7 @@ class HiSourceAdapter:
                 self._section_due[name] = time.monotonic() + SECTION_RETRY_SECONDS
                 return
             else:
-                self._section_due[name] = time.monotonic() + self._slow_seconds
+                self._store_section(name, value)
 
     def _system_settings(self) -> SystemSettings:
         loop = self._sections.get("loop")
@@ -283,7 +283,9 @@ class HiSourceAdapter:
         )
 
     def _store_section(self, name: str, value: Any) -> None:
-        """Keep a section confirmed by a write and age it from now."""
+        """Keep a section just read from the switch and age it from now."""
+        if name == "jumbo" and value.mtu_kb is not None:
+            self._last_jumbo_kb = value.mtu_kb
         self._sections[name] = value
         self._section_due[name] = time.monotonic() + self._slow_seconds
 
@@ -318,17 +320,14 @@ class HiSourceAdapter:
             raise InvalidInputError("mtu")
         path = SECTION_PAGES["jumbo"][0]
         current = parse_jumbo(await self._client.request(path))
-        if current.mtu_kb is not None:
-            self._last_jumbo_kb = current.mtu_kb
+        self._store_section("jumbo", current)
         wanted = mtu_kb or current.mtu_kb or self._last_jumbo_kb or DEFAULT_JUMBO_MTU_KB
         if not enabled:
             wanted_code = 0
             if not current.enabled:
-                self._store_section("jumbo", current)
                 return current
         else:
             if current.enabled and current.mtu_kb == wanted:
-                self._store_section("jumbo", current)
                 return current
             wanted_code = JUMBO_CODE_BY_KB[wanted]
         await self._client.request(
@@ -336,8 +335,6 @@ class HiSourceAdapter:
             {"jumboframe_en": int(enabled), "mtu_size": wanted_code},
         )
         confirmed = parse_jumbo(await self._client.request(path))
-        if confirmed.mtu_kb is not None:
-            self._last_jumbo_kb = confirmed.mtu_kb
         self._store_section("jumbo", confirmed)
         return confirmed
 

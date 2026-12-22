@@ -440,13 +440,14 @@ def parse_cloud(body: str) -> bool:
 
 def parse_clients(
     body: str, count: int, own_mac: str
-) -> tuple[bool, list[ClientEntry]]:
-    """Parse one ``dynamicmacentry.xml`` answer into ``(complete, entries)``.
+) -> tuple[bool, int, list[ClientEntry]]:
+    """Parse one ``dynamicmacentry.xml`` answer into ``(complete, rows, entries)``.
 
     The answer is ``result;rows;vid,mac,0x<port bits>,age;...``. An unfinished
     scan answers with another result code and no rows; that is not an error, the
     caller polls again. Bit N of the port bitmap is port N (bit 0 is the CPU port).
-    Entries without a front panel port and the switch's own address are dropped.
+    Entries without a front panel port and the switch's own address are dropped, but
+    ``rows`` still counts them, because the switch pages its table by raw rows.
     """
     check_size(body)
     parts = body.strip().split(";")
@@ -454,7 +455,7 @@ def parse_clients(
         raise ParseError("clients")
     result = int(parts[0])
     if result not in CLIENT_MORE | CLIENT_DONE:
-        return False, []
+        return False, 0, []
     rows = parts[1].strip()
     if not rows.isdecimal() or int(rows) > MAX_CLIENT_ROWS:
         raise ParseError("clients")
@@ -468,7 +469,7 @@ def parse_clients(
         port = next((n for n in range(1, count + 1) if bits & (1 << n)), None)
         if port is not None and mac != own_mac:
             entries.append(ClientEntry(mac, port))
-    return result in CLIENT_DONE, entries
+    return result in CLIENT_DONE, int(rows), entries
 
 
 def parse_static_clients(body: str, count: int) -> tuple[ClientEntry, ...]:

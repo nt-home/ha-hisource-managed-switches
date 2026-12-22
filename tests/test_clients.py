@@ -13,10 +13,14 @@ import pytest
 from aiohttp.test_utils import TestServer
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
+from custom_components.ha_hisource_managed_switches import (
+    async_remove_config_entry_device,
+)
 from custom_components.ha_hisource_managed_switches.const import (
     CONFIG_ENTRY_MINOR_VERSION,
     DOMAIN,
@@ -57,8 +61,9 @@ def _row(mac: str = "001234339a88", bits: str = "0x8") -> str:
 def test_parse_clients_real_layout() -> None:
     """The layout captured from the reference unit: bit N is port N."""
     body = "5;3;" + _row() + _row("0050561a00ab", "0x20") + _row("001300037f84", "0x4")
-    done, rows = parse_clients(body, 5, "aa:bb:cc:dd:ee:ff")
+    done, count, rows = parse_clients(body, 5, "aa:bb:cc:dd:ee:ff")
     assert done
+    assert count == 3
     assert rows == [
         ClientEntry(A, 3),
         ClientEntry(B, 5),
@@ -68,19 +73,19 @@ def test_parse_clients_real_layout() -> None:
 
 def test_parse_clients_unfinished_scan_is_not_an_error() -> None:
     """The scan answer ``1;0; ;`` means: ask again."""
-    assert parse_clients("1;0; ;", 5, MAC) == (False, [])
+    assert parse_clients("1;0; ;", 5, MAC) == (False, 0, [])
 
 
 def test_parse_clients_more_pages_and_empty_table() -> None:
     """Result 4 asks for more, result 5 with no rows is an empty table."""
-    assert parse_clients("4;1;" + _row(), 5, MAC) == (False, [ClientEntry(A, 3)])
-    assert parse_clients("5;0;", 5, MAC) == (True, [])
+    assert parse_clients("4;1;" + _row(), 5, MAC) == (False, 1, [ClientEntry(A, 3)])
+    assert parse_clients("5;0;", 5, MAC) == (True, 0, [])
 
 
 def test_parse_clients_drops_own_mac_and_cpu_port() -> None:
     """The switch's own address and entries without a front port are skipped."""
     body = "5;3;" + _row(bits="0x1") + _row("aabbccddeeff") + _row("0050561a00ab")
-    assert parse_clients(body, 5, MAC) == (True, [ClientEntry(B, 3)])
+    assert parse_clients(body, 5, MAC) == (True, 3, [ClientEntry(B, 3)])
 
 
 @pytest.mark.parametrize(
@@ -741,3 +746,65 @@ async def test_tracker_ports_are_indexed_once_per_snapshot() -> None:
         {"port": 2},
         None,
     ]
+
+
+@pytestmark_adapter
+async def test_adapter_pages_by_raw_rows(
+    rig: tuple[HiSourceAdapter, SwitchEmulator],
+) -> None:
+    """Dropped rows still fill a page, so the next page is requested."""
+    adapter, emulator = rig
+    pages = [
+        "4;16;"
+        + "".join(
+            _row(f"0000000000{page * 16 + i:02x}", "0x1" if page + i == 0 else "0x8")
+            for i in range(16)
+        )
+        for page in range(4)
+    ]
+    answers = iter([*pages, "5;1;" + _row("0000000000ff")])
+    with patch.object(emulator, "mac_table", side_effect=lambda: next(answers)):
+        snapshot = await adapter.async_fetch()
+    assert snapshot.clients is not None
+    assert len(snapshot.clients) == 64
+    starts = emulator.calls("/freshdynamicmac.cgi")
+    assert [call.query["firstreq"] for call in starts] == ["1", "0"]
+
+
+async def test_absent_client_is_not_home_after_a_reload(
+    hass: HomeAssistant, with_trackers: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """A client that is away keeps a working tracker, so its return is seen."""
+    entity_id = _tracker_id(hass, A)
+    er.async_get(hass).async_update_entity(entity_id, disabled_by=None)
+    fake_port.async_fetch.return_value = make_snapshot(clients=_table((B, 2)))
+    await hass.config_entries.async_reload(with_trackers.entry_id)
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "not_home"  # type: ignore[union-attr]
+    fake_port.async_fetch.return_value = make_snapshot(clients=_table((A, 1), (B, 2)))
+    await with_trackers.runtime_data.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.states.get(entity_id).state == "home"  # type: ignore[union-attr]
+
+
+async def test_client_devices_are_removed_with_their_trackers(
+    hass: HomeAssistant, with_trackers: MockConfigEntry
+) -> None:
+    """Only the switch stays; it can never be deleted by hand, a client can."""
+    devices = dr.async_get(hass)
+    er.async_get(hass).async_update_entity(_tracker_id(hass, A), disabled_by=None)
+    await hass.config_entries.async_reload(with_trackers.entry_id)
+    await hass.async_block_till_done()
+    found = dr.async_entries_for_config_entry(devices, with_trackers.entry_id)
+    assert len(found) > 1
+    for device in found:
+        is_switch = (DOMAIN, MAC) in device.identifiers
+        assert (
+            await async_remove_config_entry_device(hass, with_trackers, device)
+            is not is_switch
+        )
+    hass.config_entries.async_update_entry(with_trackers, options={})
+    await hass.config_entries.async_reload(with_trackers.entry_id)
+    await hass.async_block_till_done()
+    left = dr.async_entries_for_config_entry(devices, with_trackers.entry_id)
+    assert [(DOMAIN, MAC) in d.identifiers for d in left] == [True]

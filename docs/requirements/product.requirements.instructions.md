@@ -300,7 +300,7 @@ Delivers the standalone client library `hisource_s21` and the adapter, following
 - PRQ-CLI-04: Device output is parsed by quote-and-load only, never evaluated; malformed or short bodies raise a parse error and never turn all ports off.
 - PRQ-CLI-05: Every write includes the current `state` and `flowcontrol` values taken from a fresh read, because omitting `state` enabled a disabled port in testing (E17).
 - PRQ-CLI-06: The port count comes from the device response; unknown codes are exposed as raw integers and never raise.
-- PRQ-CLI-07: Logout is always called on unload and removal.
+- PRQ-CLI-07: Logout is always called on unload, on removal and when Home Assistant stops, and a session left by a half-finished login is logged out before the next login.
 - PRQ-CLI-08: The client uses the read endpoints for system information, port configuration, port status and traffic counters, and the write endpoints for port settings, counter clearing, reboot and logout; the Cloud Connection endpoint is deliberately not used.
 
 > Assumption A7: The instruction to use "all of the available endpoints" is reconciled with the switch interaction instructions, which forbid the Cloud Connection (MQTT) endpoint and every dangerous page (firmware upgrade, factory reset, configuration restore, account change). Those stay unused because they risk lock-out or route control through a third party.
@@ -367,7 +367,7 @@ This theme lets users act: switch ports on and off, run maintenance actions safe
 
 Delivers a switch entity per port. Requirements:
 
-- PRQ-CTL-01: Toggling sends one write with the combined port mask for coalesced requests and uses the response page as the confirmed state.
+- PRQ-CTL-01: Toggling sends one write with the combined port mask for coalesced requests and uses the response page as the confirmed state. A change that the read-back does not show (a port or a setting of PRQ-ENT-11) fails with the translated command error, and the value the switch shows is published.
 - PRQ-CTL-02: A protected-port setting refuses to disable the listed ports (default: none; the setup flow warns and lets the user select the uplink).
 - PRQ-CTL-03: Only administrators can change ports; the action is audit-logged without secrets.
 - PRQ-CTL-04: Speed, duplex and flow-control selection is a later phase and, when delivered, always sends the current `state`.
@@ -383,7 +383,7 @@ For `Automation Authors` who `need to cut or restore a port`, the `port switch e
 Delivers Reboot and Clear counters buttons. Requirements:
 
 - PRQ-MNT-01: The Reboot button is enabled by default, requires administrator rights and is never retried.
-- PRQ-MNT-02: After a reboot the coordinator marks entities unavailable, waits and logs in again without treating the outage as an authentication failure.
+- PRQ-MNT-02: After a reboot the coordinator marks entities unavailable, waits and logs in again without treating the outage as an authentication failure. It polls again within seconds, whatever the refresh interval. A rejected login within the reboot window is retried and starts no reauthentication. Only silence of the switch or counters that start over prove the reboot; a refusal or a counter reset does not.
 - PRQ-MNT-03: Clear counters (the Purge counters button, named so that it sorts before Reboot) is enabled by default because it only zeroes traffic counters; it is administrator-only, is not retried, and the integration does not assume counters are zero after the call. An entry that an earlier version registered as disabled is enabled on setup, one the user disabled stays disabled.
 - PRQ-MNT-04: No action accepts a raw path or free text for the switch.
 - PRQ-MNT-05: The administrator-only action `reboot_node` ("Reboot node") mirrors the action of the same name in ha-linksys-velop: the field `device_id` (one or more switches chosen with the device selector), `wait_for_online` (default off) and `timeout` (30 to 1800 seconds, default 300, used only with `wait_for_online`). It reboots every selected switch at once and uses the same command, guards and events as the Reboot button. Without `wait_for_online` it returns when the switch accepts the command; with it, the action finishes only once the switch is confirmed back and fails with a translated error when the switch is not back in time (`reboot_wait_timeout`) or showed no sign of a reboot (`reboot_not_confirmed`). A device that is not a loaded switch rejects the whole call (`unknown_node`) before any switch reboots.
@@ -402,8 +402,8 @@ Delivers events that automations use as triggers. Requirements:
 
 - PRQ-EVT-01: One event entity per port with the declared event types `link_up`, `link_down`, `port_enabled`, `port_disabled`, `port_speed_changed`, `port_loop_detected` and `port_loop_cleared`, fired only when a refresh shows a change from the previous snapshot. The platform allows non-standard event types, and an event outside the declared list is an error (E4).
 - PRQ-EVT-02: One device-level event entity with event types `device_unreachable`, `device_recovered` (Connection), `node_online`, `node_offline` (Availability), `node_rebooted`, `node_reboot_requested`, `node_firmware_updated`, `counters_reset` and `authentication_failed`. Event types that exist in ha-hisource-managed-switches and ha-linksys-velop use the same name (`node_online`, `node_offline`, `node_rebooted`, `node_reboot_requested`, `node_firmware_updated`, `authentication_failed`).
-- PRQ-EVT-03: Event data carries the port number, the previous and new state and a timestamp, and carries no secret or address.
-- PRQ-EVT-04: Callbacks are removed when entities are removed, and no event fires on the first refresh after setup.
+- PRQ-EVT-03: Event data carries the port number, the previous and new state and a timestamp, and carries no secret or address. An event caused by a call from Home Assistant carries the context of that call on the event entity and on the bus, so Activity and automation traces name the user or automation behind it; an event found by a refresh carries a context of its own.
+- PRQ-EVT-04: The events of a refresh or a write fire after the entities show the change, so an automation reads the new states. Callbacks are removed when entities are removed, and no event fires on the first refresh after setup.
 - PRQ-EVT-05: Buttons, switches and the options flow are usable as automation actions and conditions through standard platform features.
 
 > Assumption A15: Events reflect changes between consecutive refreshes; their latency is at most one refresh interval, and a link flap shorter than the interval is not seen because the switch offers no push channel (E17).

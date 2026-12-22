@@ -199,7 +199,9 @@ def _settings_from_input(
     """
     endpoint = parse_endpoint(user_input[CONF_HOST])
     ssl = endpoint.ssl if endpoint.ssl is not None else bool(user_input[CONF_SSL])
-    port = endpoint.port or _port_value(user_input.get(CONF_PORT))
+    port = endpoint.port
+    if endpoint.ssl is None:
+        port = _port_value(user_input.get(CONF_PORT))
     return ConnectionSettings(
         host=endpoint.host,
         port=_default_port(ssl, port),
@@ -315,11 +317,14 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
         self._abort_if_unique_id_configured()
         # Built like the hub title of ha-linksys-velop: brand, model, serial suffix.
         self._title = probe.title
-        audit("setup", "success")
-        _audit_certificate_bypass(settings)
         # Home Assistant's own "Name and assign" dialog asks for the name and
         # the area once the entry exists, so no area step is needed here.
-        data = await async_encrypt_settings(self.hass, settings)
+        try:
+            data = await async_encrypt_settings(self.hass, settings)
+        except SecretUnavailableError:
+            return self.async_abort(reason="secret_unavailable")
+        audit("setup", "success")
+        _audit_certificate_bypass(settings)
         return self.async_create_entry(title=self._title, data=data)
 
     async def async_step_reauth(
@@ -452,6 +457,9 @@ class HiSourceOptionsFlow(OptionsFlowWithReload):
         if runtime is not None and runtime.data is not None:
             count = len(runtime.data.ports)
         options = entry.options
+        protected = [str(port) for port in options.get(OPT_PROTECTED_PORTS, [])]
+        # A stored port must stay selectable while the port count is unknown.
+        count = max([count, *map(int, protected)])
         refresh = {
             probatio.Required(
                 OPT_SCAN_INTERVAL,
@@ -465,7 +473,7 @@ class HiSourceOptionsFlow(OptionsFlowWithReload):
         ports = {
             probatio.Optional(
                 OPT_PROTECTED_PORTS,
-                default=[str(p) for p in options.get(OPT_PROTECTED_PORTS, [])],
+                default=protected,
             ): SelectSelector(
                 SelectSelectorConfig(
                     options=[str(n) for n in range(1, count + 1)],

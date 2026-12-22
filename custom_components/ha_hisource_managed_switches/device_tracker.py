@@ -56,6 +56,9 @@ async def async_setup_entry(
 ) -> None:
     """Create a tracker for every learned client while "Track all clients" is on.
 
+    Clients registered by an earlier load get their tracker back at once, so a client
+    that is away after a restart is "not home" instead of unavailable.
+
     At most ``CLIENT_MAX_ENTRIES`` trackers are registered per switch, counting
     the ones registered by earlier loads, so a flood of addresses cannot grow the
     registry without bound.
@@ -73,7 +76,10 @@ async def async_setup_entry(
         )
         if item.domain == "device_tracker"
     }
-    added: set[str] = set()
+    added = set(tracked)
+    async_add_entities(
+        ClientTracker(coordinator, mac, consider_home, ports) for mac in sorted(tracked)
+    )
     limit_logged = False
 
     def _add_new() -> None:
@@ -83,7 +89,7 @@ async def async_setup_entry(
             mac = client.mac
             if mac in added:
                 continue
-            if mac not in tracked and len(tracked) >= CLIENT_MAX_ENTRIES:
+            if len(added) >= CLIENT_MAX_ENTRIES:
                 if not limit_logged:
                     limit_logged = True
                     _LOGGER.debug(
@@ -91,7 +97,6 @@ async def async_setup_entry(
                         CLIENT_MAX_ENTRIES,
                     )
                 continue
-            tracked.add(mac)
             added.add(mac)
             fresh.append(mac)
         if fresh:

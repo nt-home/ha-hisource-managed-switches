@@ -159,7 +159,18 @@ class HiSourceClient:
         check_size(body)
         return body
 
+    async def _logout_locked(self) -> None:
+        """Free the session slot on the switch, as far as it still answers."""
+        with contextlib.suppress(
+            CannotConnectError, CertificateError, CertificateMismatchError
+        ):
+            await self._fetch(PATH_LOGOUT)
+
     async def _login_locked(self) -> None:
+        if self._cookie and not self._logged_in:
+            # An earlier login worked but its follow-up check failed: its session
+            # still holds one of the few slots of the switch.
+            await self._logout_locked()
         self._logged_in = False
         self._cookie = None
         body = await self._fetch(
@@ -223,10 +234,7 @@ class HiSourceClient:
             self._closed = True
             # A login whose follow-up check failed still holds a session slot.
             if self._logged_in or self._cookie:
-                with contextlib.suppress(
-                    CannotConnectError, CertificateError, CertificateMismatchError
-                ):
-                    await self._fetch(PATH_LOGOUT)
+                await self._logout_locked()
                 self._logged_in = False
             self._cookie = None
             if self._detach_on_close:

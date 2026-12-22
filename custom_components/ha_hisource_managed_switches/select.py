@@ -57,6 +57,6 @@ class JumboMtuSelect(HiSourceEntity, SelectEntity):
             )
         await self.async_run_command(
             lambda: self.coordinator.async_set_jumbo_frame(
-                enabled=True, mtu_kb=int(option), user_id=self._user_id
+                enabled=True, mtu_kb=int(option), context=self._context
             )
         )

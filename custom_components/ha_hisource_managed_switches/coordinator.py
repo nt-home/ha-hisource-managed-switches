@@ -11,6 +11,7 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.core import callback
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -38,6 +39,7 @@ from .domain.errors import (
     DeviceError,
     InvalidAuthError,
     MaxSessionsError,
+    NotAppliedError,
     ParseError,
     ProtectedPortError,
     RebootPendingError,
@@ -51,6 +53,7 @@ if TYPE_CHECKING:
 
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import Context, HomeAssistant
+    from homeassistant.helpers.device_registry import DeviceEntry
 
     from .domain.models import ClientEvent
     from .domain.ports import SwitchPort
@@ -58,7 +61,7 @@ if TYPE_CHECKING:
 _LOGGER = logging.getLogger(__name__)
 
 type HiSourceConfigEntry = ConfigEntry[HiSourceCoordinator]
-type EventListener = Callable[[int, str, dict[str, Any]], None]
+type EventListener = Callable[[int, str, dict[str, Any], Context | None], None]
 
 
 @dataclass
@@ -66,6 +69,10 @@ class _Batch:
     """Port changes collected within the coalescing window."""
 
     requests: dict[int, bool] = field(default_factory=dict)
+    # Who asked for each port, so the event of a port names its own caller.
+    contexts: dict[int, Context | None] = field(default_factory=dict)
+    # Ports the switch still shows in the old state after the write.
+    rejected: frozenset[int] = frozenset()
     done: asyncio.Event = field(default_factory=asyncio.Event)
     error: BaseException | None = None
 
@@ -93,6 +100,10 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         self.last_refresh_seconds: float | None = None
         self.last_error_class: str | None = None
         self._listeners_events: list[EventListener] = []
+        # Events held back until the entities show the change they report; None
+        # while events are fired at once.
+        self._deferred: list[tuple[int, str, dict[str, Any], Context | None]] | None
+        self._deferred = None
         # Client join and leave events are opt-in; the tracker only runs when on.
         self._clients = ClientTracker()
         self._uplink = UplinkTracker()
@@ -160,24 +171,71 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             "new": new,
             "timestamp": dt_util.utcnow().isoformat(),
         }
+        self._dispatch(port, event_type, data, context)
+
+    def _dispatch(
+        self,
+        port: int,
+        event_type: str,
+        data: dict[str, Any],
+        context: Context | None = None,
+    ) -> None:
+        """Send one event to the event entities and the bus, or hold it back."""
+        if self._deferred is not None:
+            self._deferred.append((port, event_type, data, context))
+            return
         for listener in list(self._listeners_events):
-            listener(port, event_type, data)
+            listener(port, event_type, data, context)
         self._fire_bus_event(event_type, data, context)
+
+    def _defer_events(self) -> None:
+        """Hold events back until ``_flush_events``; nothing may await in between.
+
+        An automation runs the moment its event fires. If that were before the
+        entities are updated, its conditions would read the state from before the
+        change. The first refresh has no entities, so it never defers.
+        """
+        if self.data is not None:
+            self._deferred = []
+
+    def _flush_events(self) -> None:
+        """Fire the events that were held back."""
+        events, self._deferred = self._deferred or [], None
+        for event in events:
+            self._dispatch(*event)
+
+    @callback
+    def _async_refresh_finished(self) -> None:
+        """Update the entities, then fire the events of the refresh."""
+        if self._deferred:
+            self.async_update_listeners()
+        self._flush_events()
+
+    def _device(self) -> DeviceEntry | None:
+        """Return the registry entry of the switch, once it exists."""
+        mac = self.config_entry.unique_id
+        if not mac:
+            return None
+        return dr.async_get(self.hass).async_get_device_by_identifier(
+            (DOMAIN, mac), self.config_entry.entry_id
+        )
+
+    def _sync_firmware(self, new: Snapshot) -> None:
+        """Show a new firmware version on the device page without a reload."""
+        if self.data is None or self.data.identity.firmware == new.identity.firmware:
+            return
+        device = self._device()
+        if device is not None:
+            dr.async_get(self.hass).async_update_device(
+                device.id, sw_version=new.identity.firmware
+            )
 
     def _fire_bus_event(
         self, event_type: str, data: dict[str, Any], context: Context | None = None
     ) -> None:
         """Fire the bus event the logbook shows on the device's Activity card."""
         payload: dict[str, Any] = {"type": event_type, **data}
-        mac = self.config_entry.unique_id
-        registry = dr.async_get(self.hass)
-        device = (
-            registry.async_get_device_by_identifier(
-                (DOMAIN, mac), self.config_entry.entry_id
-            )
-            if mac
-            else None
-        )
+        device = self._device()
         if device is not None:
             payload["device_id"] = device.id
             payload["device_name"] = device.name_by_user or device.name
@@ -193,18 +251,26 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             "new": event.event_type,
             "timestamp": dt_util.utcnow().isoformat(),
         }
-        for listener in list(self._listeners_events):
-            listener(event.port, event.event_type, data)
-        self._fire_bus_event(event.event_type, data)
+        self._dispatch(event.port, event.event_type, data)
 
     def _emit_device(self, event_type: str, context: Context | None = None) -> None:
         self._emit(0, event_type, "", event_type, context)
 
-    def _publish_events(self, new: Snapshot) -> None:
+    def _publish_events(
+        self, new: Snapshot, contexts: Mapping[int, Context | None] | None = None
+    ) -> None:
+        """Fire the events of a change; ``contexts`` names the caller per port."""
         if self.data is None:
             return
+        callers = contexts or {}
         for event in diff_snapshots(self.data, new):
-            self._emit(event.port, event.event_type, event.previous, event.new)
+            self._emit(
+                event.port,
+                event.event_type,
+                event.previous,
+                event.new,
+                callers.get(event.port),
+            )
 
     async def _async_update_data(self) -> Snapshot:
         started = time.monotonic()
@@ -212,14 +278,15 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             try:
                 snapshot = await self.client.async_fetch()
                 self._check_device(snapshot)
-            except InvalidAuthError as exc:
-                audit("authentication", "failure", self.config_entry.entry_id)
-                self._mark_answered()
-                self._emit_device("authentication_failed")
-                raise ConfigEntryAuthFailed(
-                    translation_domain=DOMAIN, translation_key="invalid_auth"
-                ) from exc
             except DeviceError as exc:
+                self._defer_events()
+                # A switch that is still booting can show its login page; only a
+                # rejection outside the reboot window is about the credentials.
+                if isinstance(exc, InvalidAuthError) and not self._reboot_window_open:
+                    self._register_auth_failure()
+                    raise ConfigEntryAuthFailed(
+                        translation_domain=DOMAIN, translation_key="invalid_auth"
+                    ) from exc
                 if isinstance(exc, CertificateMismatchError):
                     audit("certificate", "mismatch", self.config_entry.entry_id)
                     sync_certificate_changed_issue(
@@ -230,7 +297,9 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
                     translation_domain=DOMAIN, translation_key=_error_key(exc)
                 ) from exc
         self.last_refresh_seconds = time.monotonic() - started
+        self._defer_events()
         self._after_success(snapshot)
+        self._sync_firmware(snapshot)
         self._publish_events(snapshot)
         changed = self._uplink.observe(snapshot.uplink_port)
         snapshot = replace(snapshot, uplink_port=self._uplink.port)
@@ -269,6 +338,22 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             self.online_since = dt_util.utcnow()
         self._offline_announced = False
 
+    @property
+    def _reboot_window_open(self) -> bool:
+        """Return True while a pending reboot may still be confirmed."""
+        return self._rebooting and time.monotonic() < self._reboot_deadline
+
+    def _settle_waiters(self, verdict: str) -> None:
+        """Tell every caller that waits for the reboot how it ended."""
+        for waiter in self._reboot_waiters:
+            if not waiter.done():
+                waiter.set_result(verdict)
+
+    async def async_shutdown(self) -> None:
+        """Stop refreshing; nothing can confirm a reboot any more."""
+        await super().async_shutdown()
+        self._settle_waiters("failed")
+
     def _reboot_verdict(self, snapshot: Snapshot) -> str | None:
         """Return ``confirmed``, ``failed`` or ``None`` while a reboot is pending.
 
@@ -279,14 +364,12 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             return None
         if self._reboot_outage or _counter_total(snapshot) < self._reboot_baseline:
             return "confirmed"
-        return "failed" if time.monotonic() >= self._reboot_deadline else None
+        return None if self._reboot_window_open else "failed"
 
     def _after_success(self, snapshot: Snapshot) -> None:
         verdict = self._reboot_verdict(snapshot)
         if verdict is not None:
-            for waiter in self._reboot_waiters:
-                if not waiter.done():
-                    waiter.set_result(verdict)
+            self._settle_waiters(verdict)
         if verdict == "confirmed":
             self._emit_device("node_rebooted")
             self._unreachable = False
@@ -315,12 +398,13 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         any other unreachable switch, and the waiting callers learn that the reboot
         was not confirmed, so a new reboot is accepted again.
         """
-        if not self._rebooting or time.monotonic() < self._reboot_deadline:
+        if not self._rebooting or self._reboot_window_open:
             return
         self._rebooting = False
-        for waiter in self._reboot_waiters:
-            if not waiter.done():
-                waiter.set_result("failed")
+        self._settle_waiters("failed")
+        if not self._reboot_outage:
+            # The switch only refused; it was never seen going down.
+            self._emit_device("node_reboot_failed")
         if self.consecutive_failures > DEGRADED_AFTER_FAILURES:
             # The usual announcement at the threshold was held back by the reboot.
             self._emit_device("device_unreachable")
@@ -328,9 +412,22 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             self._offline_announced = True
             self._emit_device("node_offline")
 
+    def _register_auth_failure(self) -> None:
+        """Record a rejected login: the switch is online but gives no data."""
+        audit("authentication", "failure", self.config_entry.entry_id)
+        was_unreachable = self._unreachable
+        self._mark_answered()
+        self._expire_reboot()
+        self._emit_device("authentication_failed")
+        if was_unreachable:
+            self.async_update_listeners()
+
     def _register_failure(self, exc: DeviceError) -> None:
+        # Any other error (certificate, session limit, unusable page) is an answer.
+        silent = isinstance(exc, CannotConnectError) and not isinstance(exc, ParseError)
+        was_unreachable = self._unreachable
         self.consecutive_failures += 1
-        self._reboot_outage = self._reboot_outage or self._rebooting
+        self._reboot_outage = self._reboot_outage or (self._rebooting and silent)
         self._expire_reboot()
         self.last_error_class = type(exc).__name__
         if self.consecutive_failures == DEGRADED_AFTER_FAILURES:
@@ -340,9 +437,7 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             )
             if not self._rebooting:
                 self._emit_device("device_unreachable")
-        if isinstance(exc, ParseError) or not isinstance(exc, CannotConnectError):
-            # The switch answered (certificate, session limit, unusable page): it
-            # is online.
+        if not silent:
             self._mark_answered()
         elif (
             self.consecutive_failures >= DEGRADED_AFTER_FAILURES
@@ -352,7 +447,10 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             if not self._rebooting:
                 self._offline_announced = True
                 self._emit_device("node_offline")
-        if self.consecutive_failures == DEGRADED_AFTER_FAILURES:
+        if (
+            self.consecutive_failures == DEGRADED_AFTER_FAILURES
+            or self._unreachable != was_unreachable
+        ):
             # The base class skips listener updates on repeated failures, so
             # publish the connection and availability sensor changes.
             self.async_update_listeners()
@@ -361,38 +459,47 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             MAX_BACKOFF_SECONDS,
         )
         jitter = random.uniform(0, backoff * 0.1)  # noqa: S311
-        self.update_interval = timedelta(seconds=max(self._base, backoff + jitter))
+        # A rebooting switch is back within seconds, whatever the refresh interval.
+        floor = 0 if self._rebooting else self._base
+        self.update_interval = timedelta(seconds=max(floor, backoff + jitter))
 
     async def async_set_port_enabled(
-        self, port: int, *, enabled: bool, user_id: str | None = None
+        self, port: int, *, enabled: bool, context: Context | None = None
     ) -> None:
         """Queue a change; changes within the window become one write per value."""
         entry_id = self.config_entry.entry_id
+        user_id = _user_id(context)
         if not enabled and port in self.protected_ports:
             audit("port_change", "denied", entry_id, user_id)
             raise ProtectedPortError
         audit("port_change", "requested", entry_id, user_id)
         try:
-            await self._async_queue_port(port, enabled)
+            await self._async_queue_port(port, enabled, context)
         except BaseException:
             audit("port_change", "failure", entry_id, user_id)
             raise
         audit("port_change", "success", entry_id, user_id)
 
-    async def _async_queue_port(self, port: int, enabled: bool) -> None:
+    async def _async_queue_port(
+        self, port: int, enabled: bool, context: Context | None
+    ) -> None:
         batch = self._batch
         if batch is not None:
             batch.requests[port] = enabled
+            batch.contexts[port] = context
             await batch.done.wait()
             if batch.error is not None:
                 raise batch.error
+            if port in batch.rejected:
+                raise NotAppliedError
             return
         batch = self._batch = _Batch()
         batch.requests[port] = enabled
+        batch.contexts[port] = context
         try:
             await asyncio.sleep(COALESCE_DELAY_SECONDS)
             self._batch = None
-            await self._async_apply(batch.requests)
+            batch.rejected = await self._async_apply(batch.requests, batch.contexts)
         except asyncio.CancelledError:
             # The leader was cancelled, not the callers that joined its batch:
             # they get a command error instead of a foreign cancellation.
@@ -405,8 +512,15 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             if self._batch is batch:
                 self._batch = None
             batch.done.set()
+        if port in batch.rejected:
+            raise NotAppliedError
 
-    async def _async_apply(self, requests: Mapping[int, bool]) -> None:
+    async def _async_apply(
+        self,
+        requests: Mapping[int, bool],
+        contexts: Mapping[int, Context | None] | None = None,
+    ) -> frozenset[int]:
+        """Write the requested states; return the ports the switch did not change."""
         async with self._op_lock:
             self._require_device()
             confirmed: tuple[bool, ...] | None = None
@@ -419,7 +533,7 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
                         ports, enabled=value
                     )
             if confirmed is None or self.data is None:
-                return
+                return frozenset(requests)
             ports_new = tuple(
                 replace(p, admin_enabled=confirmed[p.number - 1])
                 if p.number <= len(confirmed)
@@ -427,84 +541,124 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
                 for p in self.data.ports
             )
             snapshot = replace(self.data, ports=ports_new)
-            self._publish_events(snapshot)
-            self.async_set_updated_data(snapshot)
+            self._publish_snapshot(snapshot, contexts)
+            return frozenset(
+                port
+                for port, enabled in requests.items()
+                if port > len(confirmed) or confirmed[port - 1] != enabled
+            )
+
+    def _publish_snapshot(
+        self, snapshot: Snapshot, contexts: Mapping[int, Context | None] | None = None
+    ) -> None:
+        """Publish a snapshot patched with a confirmed write and fire its events."""
+        self._defer_events()
+        self._publish_events(snapshot, contexts)
+        self.async_set_updated_data(snapshot)
+        self._flush_events()
 
     async def _async_configure[T](
-        self, action: str, user_id: str | None, call: Callable[[], Awaitable[T]]
-    ) -> T:
-        """Run one configuration write under the operation lock, with audit records."""
+        self,
+        action: str,
+        context: Context | None,
+        call: Callable[[], Awaitable[T]],
+        *,
+        patch: Callable[[T], Snapshot],
+        applied: Callable[[T], bool],
+        port: int = 0,
+    ) -> None:
+        """Run one configuration write under the operation lock, with audit records.
+
+        ``call`` returns what the switch shows after the write. ``patch`` puts that
+        into the snapshot, which is published whether or not it is the wanted value.
+
+        Raises:
+            NotAppliedError: The switch still shows another value (``applied``).
+        """
         entry_id = self.config_entry.entry_id
+        user_id = _user_id(context)
         audit(action, "requested", entry_id, user_id)
         try:
             async with self._op_lock:
                 self._require_device()
                 result = await call()
+                self._publish_snapshot(patch(result), {port: context})
+            if not applied(result):
+                raise NotAppliedError
         except DeviceError:
             audit(action, "failure", entry_id, user_id)
             raise
         audit(action, "success", entry_id, user_id)
-        return result
-
-    def _publish_snapshot(self, snapshot: Snapshot) -> None:
-        """Publish a snapshot patched with a confirmed write and fire its events."""
-        self._publish_events(snapshot)
-        self.async_set_updated_data(snapshot)
 
     async def async_set_loop_prevention(
-        self, *, enabled: bool, user_id: str | None = None
+        self, *, enabled: bool, context: Context | None = None
     ) -> None:
         """Turn Loop Prevention on or off and publish the confirmed setting."""
-        result = await self._async_configure(
+        await self._async_configure(
             "loop_prevention_change",
-            user_id,
+            context,
             lambda: self.client.async_set_loop_prevention(enabled=enabled),
+            patch=lambda result: replace(
+                self.data,
+                system=replace(
+                    self.data.system,
+                    loop_prevention=result.enabled,
+                    loop_recovery_time=result.recovery_time,
+                ),
+            ),
+            applied=lambda result: result.enabled == enabled,
         )
-        system = replace(
-            self.data.system,
-            loop_prevention=result.enabled,
-            loop_recovery_time=result.recovery_time,
-        )
-        self._publish_snapshot(replace(self.data, system=system))
 
     async def async_set_jumbo_frame(
         self,
         *,
         enabled: bool,
         mtu_kb: int | None = None,
-        user_id: str | None = None,
+        context: Context | None = None,
     ) -> None:
         """Turn Jumbo Frame on or off, or change its size, and publish the result."""
-        result = await self._async_configure(
+        await self._async_configure(
             "jumbo_frame_change",
-            user_id,
+            context,
             lambda: self.client.async_set_jumbo_frame(enabled=enabled, mtu_kb=mtu_kb),
+            patch=lambda result: replace(
+                self.data,
+                system=replace(
+                    self.data.system,
+                    jumbo_enabled=result.enabled,
+                    jumbo_mtu_kb=result.mtu_kb,
+                ),
+            ),
+            applied=lambda result: (
+                result.enabled == enabled and mtu_kb in (None, result.mtu_kb)
+            ),
         )
-        system = replace(
-            self.data.system, jumbo_enabled=result.enabled, jumbo_mtu_kb=result.mtu_kb
-        )
-        self._publish_snapshot(replace(self.data, system=system))
 
     async def async_set_port_eee(
-        self, port: int, *, enabled: bool, user_id: str | None = None
+        self, port: int, *, enabled: bool, context: Context | None = None
     ) -> None:
         """Enable or disable EEE on one port and publish the confirmed states."""
-        confirmed = await self._async_configure(
+        await self._async_configure(
             "port_eee_change",
-            user_id,
+            context,
             lambda: self.client.async_set_eee([port], enabled=enabled),
+            patch=lambda confirmed: replace(
+                self.data,
+                ports=tuple(
+                    replace(p, eee_enabled=confirmed[p.number - 1])
+                    if p.number <= len(confirmed)
+                    else p
+                    for p in self.data.ports
+                ),
+            ),
+            applied=lambda confirmed: confirmed[port - 1 : port] == (enabled,),
+            port=port,
         )
-        ports = tuple(
-            replace(p, eee_enabled=confirmed[p.number - 1])
-            if p.number <= len(confirmed)
-            else p
-            for p in self.data.ports
-        )
-        self._publish_snapshot(replace(self.data, ports=ports))
 
-    async def async_clear_counters(self, user_id: str | None = None) -> None:
+    async def async_clear_counters(self, context: Context | None = None) -> None:
         """Ask the switch to clear all counters; never retried."""
         entry_id = self.config_entry.entry_id
+        user_id = _user_id(context)
         audit("clear_counters", "requested", entry_id, user_id)
         try:
             async with self._op_lock:
@@ -512,15 +666,17 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
                 await self.client.async_clear_counters(
                     [p.number for p in self.data.ports]
                 )
+                # Low counters are no longer proof of a reboot that is pending.
+                self._reboot_baseline = 0
         except DeviceError:
             audit("clear_counters", "failure", entry_id, user_id)
             raise
         audit("clear_counters", "success", entry_id, user_id)
-        self._emit_device("counters_reset")
+        self._emit_device("counters_reset", context)
         await self.async_request_refresh()
 
     async def async_reboot(
-        self, user_id: str | None = None, *, wait_timeout: float | None = None
+        self, context: Context | None = None, *, wait_timeout: float | None = None
     ) -> None:
         """Reboot the switch once and mark the entities unavailable.
 
@@ -529,6 +685,7 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         when no sign of the reboot is seen.
         """
         entry_id = self.config_entry.entry_id
+        user_id = _user_id(context)
         # The pending check and the command share the operation lock, so two
         # presses at the same moment can never send the command twice.
         async with self._op_lock:
@@ -551,10 +708,13 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         if wait_timeout is not None:
             waiter = self.hass.loop.create_future()
             self._reboot_waiters.append(waiter)
-        self._emit_device("node_reboot_requested")
+        self._emit_device("node_reboot_requested", context)
         self.last_update_success = False
         self.async_update_listeners()
+        # A new interval only counts from the next schedule, so schedule it now: the
+        # refresh already planned can be ten minutes away.
         self.update_interval = timedelta(seconds=BACKOFF_BASE_SECONDS)
+        self._schedule_refresh()
         if waiter is not None and wait_timeout is not None:
             await self._async_wait_reboot(waiter, wait_timeout)
 
@@ -576,6 +736,11 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             raise HomeAssistantError(
                 translation_domain=DOMAIN, translation_key="reboot_not_confirmed"
             )
+
+
+def _user_id(context: Context | None) -> str | None:
+    """Return the id of the user behind a call, for the audit record."""
+    return context.user_id if context else None
 
 
 def _counter_total(snapshot: Snapshot) -> int:

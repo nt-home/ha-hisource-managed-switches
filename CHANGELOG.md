@@ -7,6 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.5.2] - 2026-12-22
+
+Minimum Home Assistant version: 2026.11.0.
+
+### Changed
+
+- Changed client trackers so that clients registered by an earlier load are away after a restart instead of unavailable
+- Changed the devices of clients: they are removed when Track all clients is off and can be deleted by hand
+- Changed the README, the product requirements and the quality scale to describe the new behaviour
+- Changed the version to 1.5.2 in `manifest.json` and `pyproject.toml`
+
+### Fixed
+
+- Fixed events not naming the user or automation that caused them: the bus event, the event entities and the Activity card now carry the context of the call
+- Fixed events firing before the entities were updated, so automations read the states from before the change
+- Fixed the Availability sensor running out of step with `node_online` and `node_offline` on repeated failures and after a rejected login
+- Fixed a port, EEE, loop prevention or jumbo frame change that the switch did not apply being reported as done; it now fails and the real value is shown
+- Fixed the wait after a reboot with a long status refresh interval, which could miss the return of the switch
+- Fixed a login rejected while the switch boots starting a reauthentication and stopping the refreshes
+- Fixed a refused request or cleared counters being taken as proof of a reboot, and `node_reboot_failed` missing when the switch only refused
+- Fixed `reboot_node` calls that kept waiting after the entry was unloaded or the login was rejected
+- Fixed a new firmware version not showing on the device page until a reload
+- Fixed the paging of the MAC address table when rows without a front panel port are dropped
+- Fixed the last jumbo frame size seen by a refresh being forgotten when jumbo frame is turned on again
+- Fixed the port of a URL being overridden by the Port field in setup, and protected ports above 8 being lost from the options while the switch is not loaded
+- Fixed setup failing with an unknown error when the key store is damaged; it now stops with the message about the stored login
+- Fixed the session slot on the switch staying in use after a half-finished login and after Home Assistant stops
+- Fixed the CI test environment by pinning `habluetooth` to the version Home Assistant 2026.12.0 uses; version 10 breaks the test plugin
+
+### Security
+
+- Added the exception EXC-04 to `SECURITY.md` and the CI scan for CVE-2026-137940 in pillow, which Home Assistant pins without a fixed release; only the test environment uses it
+
 ## [1.5.1] - 2026-12-17
 
 ### Changed
@@ -382,7 +415,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.1...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.2...HEAD
+[1.5.2]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.0...v1.5.1
 [1.5.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.2...v1.5.0
 [1.4.2]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.4.1...v1.4.2

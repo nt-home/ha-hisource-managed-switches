@@ -107,7 +107,9 @@ async def test_sensor_and_event_follow_the_uplink(
     seen: list[Any] = []
     hass.bus.async_listen(EVENT_BUS_NAME, lambda e: seen.append(e.data))
     received: list[tuple[int, str, dict[str, Any]]] = []
-    coordinator.async_add_event_listener(lambda p, k, d: received.append((p, k, d)))
+    coordinator.async_add_event_listener(
+        lambda p, k, d, _context: received.append((p, k, d))
+    )
     state = hass.states.get(SENSOR)
     assert state is not None
     assert state.state == "5"

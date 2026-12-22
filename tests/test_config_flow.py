@@ -30,6 +30,7 @@ from custom_components.ha_hisource_managed_switches.domain.errors import (
     InvalidInputError,
     MaxSessionsError,
     ParseError,
+    SecretUnavailableError,
 )
 from tests.conftest import HOST, IDENTITY, MAC, PASSWORD, PKG, make_snapshot
 
@@ -808,7 +809,12 @@ async def test_reconfigure_accepts_url_and_rejects_bad(
     )
     assert result["reason"] == "reconfigure_successful"
     settings = await async_decrypt_settings(hass, mock_entry.data)
-    assert (settings.host, settings.ssl) == ("switch-b.example.org", True)
+    # The URL decides: the port the form was filled with belongs to the old address.
+    assert (settings.host, settings.port, settings.ssl) == (
+        "switch-b.example.org",
+        443,
+        True,
+    )
 
 
 @pytest.mark.usefixtures("mock_adapter")
@@ -824,3 +830,40 @@ async def test_reauth_aborts_when_the_key_store_is_gone(
     )
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "secret_unavailable"
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_user_flow_aborts_when_the_key_store_is_damaged(
+    hass: HomeAssistant,
+) -> None:
+    """An unreadable key store is explained instead of failing the flow."""
+    result = await _start(hass)
+    with patch(f"{PKG}.config_flow.async_encrypt_settings") as encrypt:
+        encrypt.side_effect = SecretUnavailableError
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], USER_INPUT
+        )
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "secret_unavailable"
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_options_keep_a_high_protected_port_while_not_loaded(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """A stored port above the fallback count can still be saved."""
+    mock_entry.add_to_hass(hass)
+    hass.config_entries.async_update_entry(
+        mock_entry, options={"protected_ports": ["12"]}
+    )
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "refresh": {"scan_interval": 45, "slow_interval": 20},
+            "ports": {},
+            "clients": {},
+        },
+    )
+    assert result["type"] is FlowResultType.CREATE_ENTRY
+    assert mock_entry.options["protected_ports"] == ["12"]

@@ -68,6 +68,7 @@ async def test_toggle_confirmed_quickly(
 ) -> None:
     """A port toggle completes well within 5 seconds."""
     await _setup(hass, mock_entry, fake_port, 0.005)
+    fake_port.async_set_ports_enabled.return_value = (False, True, True, True, True)
     started = time.perf_counter()
     await mock_entry.runtime_data.async_set_port_enabled(1, enabled=False)
     assert time.perf_counter() - started < 5

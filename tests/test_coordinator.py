@@ -11,11 +11,11 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.update_coordinator import UpdateFailed
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, async_fire_time_changed
 
 from custom_components.ha_hisource_managed_switches.const import (
     BACKOFF_BASE_SECONDS,
@@ -34,6 +34,7 @@ from custom_components.ha_hisource_managed_switches.domain.errors import (
     CertificateError,
     InvalidAuthError,
     MaxSessionsError,
+    NotAppliedError,
     ParseError,
     ProtectedPortError,
     RebootPendingError,
@@ -78,7 +79,7 @@ def events(coordinator: HiSourceCoordinator) -> Events:
     """Collect the events emitted by the coordinator."""
     received: Events = []
     coordinator.async_add_event_listener(
-        lambda port, kind, data: received.append((port, kind, data))
+        lambda port, kind, data, _context: received.append((port, kind, data))
     )
     return received
 
@@ -244,12 +245,12 @@ async def test_auth_failure(
     """Authentication errors start reauth, emit an event and are audited."""
     caplog.set_level(logging.INFO, logger=AUDIT)
     fake_port.async_fetch.side_effect = InvalidAuthError
-    with pytest.raises(ConfigEntryAuthFailed) as caught:
-        await coordinator._async_update_data()  # noqa: SLF001
-    assert caught.value.translation_key == "invalid_auth"
-    assert (0, "authentication_failed") in _kinds(events)
-    assert "audit event=authentication outcome=failure" in caplog.text
     await coordinator.async_refresh()
+    caught = coordinator.last_exception
+    assert isinstance(caught, ConfigEntryAuthFailed)
+    assert caught.translation_key == "invalid_auth"
+    assert _kinds(events) == [(0, "authentication_failed")]
+    assert "audit event=authentication outcome=failure" in caplog.text
     await hass.async_block_till_done()
     flows = hass.config_entries.flow.async_progress_by_handler(DOMAIN)
     assert any(flow["context"]["source"] == "reauth" for flow in flows)
@@ -315,7 +316,7 @@ async def test_listener_removal(
     """A removed listener is no longer called, and removing twice is safe."""
     received: list[str] = []
     remove = coordinator.async_add_event_listener(
-        lambda _p, kind, _d: received.append(kind)
+        lambda _p, kind, _d, _context: received.append(kind)
     )
     fake_port.async_fetch.return_value = make_snapshot(link=(0, 0, 0, 0, 0))
     await coordinator.async_refresh()
@@ -640,11 +641,15 @@ async def test_port_change_audit_carries_the_user_and_failures(
     caplog.set_level(logging.INFO, logger=AUDIT)
     entry = coordinator.config_entry.entry_id
     fake_port.async_set_ports_enabled.return_value = (False, True, True, True, True)
-    await coordinator.async_set_port_enabled(1, enabled=False, user_id="u-1")
+    await coordinator.async_set_port_enabled(
+        1, enabled=False, context=Context(user_id="u-1")
+    )
     assert f"event=port_change outcome=success entry={entry} user=u-1" in caplog.text
     fake_port.async_set_ports_enabled.side_effect = CannotConnectError
     with pytest.raises(CannotConnectError):
-        await coordinator.async_set_port_enabled(2, enabled=False, user_id="u-2")
+        await coordinator.async_set_port_enabled(
+            2, enabled=False, context=Context(user_id="u-2")
+        )
     assert f"event=port_change outcome=failure entry={entry} user=u-2" in caplog.text
 
 
@@ -658,7 +663,9 @@ async def test_protected_port_refusal_is_audited(
     caplog.set_level(logging.INFO, logger=AUDIT)
     coordinator = await _setup(hass, mock_entry, {OPT_PROTECTED_PORTS: ["5"]})
     with pytest.raises(ProtectedPortError):
-        await coordinator.async_set_port_enabled(5, enabled=False, user_id="u-3")
+        await coordinator.async_set_port_enabled(
+            5, enabled=False, context=Context(user_id="u-3")
+        )
     assert "event=port_change outcome=denied" in caplog.text
     assert "user=u-3" in caplog.text
 
@@ -672,14 +679,14 @@ async def test_maintenance_failures_are_audited(
     caplog.set_level(logging.INFO, logger=AUDIT)
     fake_port.async_reboot.side_effect = CannotConnectError
     with pytest.raises(CannotConnectError):
-        await coordinator.async_reboot("u-4")
+        await coordinator.async_reboot(Context(user_id="u-4"))
     fake_port.async_clear_counters.side_effect = CannotConnectError
     with pytest.raises(CannotConnectError):
-        await coordinator.async_clear_counters("u-4")
+        await coordinator.async_clear_counters(Context(user_id="u-4"))
     assert "event=reboot outcome=failure" in caplog.text
     assert "event=clear_counters outcome=failure" in caplog.text
     fake_port.async_clear_counters.side_effect = None
-    await coordinator.async_clear_counters("u-5")
+    await coordinator.async_clear_counters(Context(user_id="u-5"))
     assert "event=clear_counters outcome=success" in caplog.text
     assert "user=u-5" in caplog.text
 
@@ -766,12 +773,14 @@ async def test_loop_prevention_change_is_published_with_an_event(
     caplog.set_level(logging.INFO, logger=AUDIT)
     received: Events = []
     configured.async_add_event_listener(
-        lambda port, kind, data: received.append((port, kind, data))
+        lambda port, kind, data, _context: received.append((port, kind, data))
     )
     fake_port.async_set_loop_prevention.return_value = LoopPrevention(
         False, "00:00", (0,) * 5
     )
-    await configured.async_set_loop_prevention(enabled=False, user_id="u-1")
+    await configured.async_set_loop_prevention(
+        enabled=False, context=Context(user_id="u-1")
+    )
     fake_port.async_set_loop_prevention.assert_awaited_once_with(enabled=False)
     assert configured.data.system.loop_prevention is False
     assert _kinds(received) == [(0, "loop_prevention_disabled")]
@@ -787,7 +796,7 @@ async def test_jumbo_frame_change_is_published_with_events(
     """A size change and an off switch each report, and the snapshot follows."""
     received: Events = []
     configured.async_add_event_listener(
-        lambda port, kind, data: received.append((port, kind, data))
+        lambda port, kind, data, _context: received.append((port, kind, data))
     )
     fake_port.async_set_jumbo_frame.return_value = JumboFrame(True, 15)
     await configured.async_set_jumbo_frame(enabled=True, mtu_kb=15)
@@ -806,7 +815,7 @@ async def test_eee_change_is_published_for_its_port(
     """Only the confirmed port states change, and the port event fires."""
     received: Events = []
     configured.async_add_event_listener(
-        lambda port, kind, data: received.append((port, kind, data))
+        lambda port, kind, data, _context: received.append((port, kind, data))
     )
     await configured.async_set_port_eee(1, enabled=False)
     fake_port.async_set_eee.assert_awaited_once_with([1], enabled=False)
@@ -856,7 +865,7 @@ async def test_feature_write_failures_are_audited_and_leave_the_snapshot(
     before = configured.data
     getattr(fake_port, mock).side_effect = CannotConnectError
     with pytest.raises(CannotConnectError):
-        await getattr(configured, method)(user_id="u-9", **kwargs)
+        await getattr(configured, method)(context=Context(user_id="u-9"), **kwargs)
     assert "outcome=failure" in caplog.text
     assert "user=u-9" in caplog.text
     assert configured.data is before
@@ -918,6 +927,7 @@ async def test_writes_refused_while_a_swapped_switch_answers(
     fake_port.async_set_loop_prevention.assert_not_awaited()
     fake_port.async_clear_counters.assert_not_awaited()
     fake_port.async_reboot.assert_not_awaited()
+    fake_port.async_set_ports_enabled.return_value = (False, True, True, True, True)
     fake_port.async_fetch.return_value = make_snapshot()
     await coordinator.async_refresh()
     await coordinator.async_set_port_enabled(1, enabled=False)
@@ -988,3 +998,248 @@ async def test_failed_reboot_command_allows_a_new_one(
     fake_port.async_reboot.side_effect = None
     await coordinator.async_reboot()
     assert fake_port.async_reboot.await_count == 2
+
+
+# --------------------------------------------------------------- state tracking
+async def test_reboot_is_polled_soon_with_a_long_interval(
+    hass: HomeAssistant,
+    mock_adapter: MagicMock,
+    mock_entry: MockConfigEntry,
+    freezer: Any,
+) -> None:
+    """A reboot is confirmed within seconds even when refreshes are minutes apart."""
+    coordinator = await _setup(hass, mock_entry, {OPT_SCAN_INTERVAL: 600})
+    await coordinator.async_reboot()
+    _after_reboot_counters(mock_adapter)
+    calls = mock_adapter.async_fetch.await_count
+    freezer.tick(BACKOFF_BASE_SECONDS + 2)
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done(wait_background_tasks=True)
+    assert mock_adapter.async_fetch.await_count == calls + 1
+    assert coordinator.last_update_success
+
+
+async def test_availability_sensor_follows_an_answer_during_an_outage(
+    hass: HomeAssistant, coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """``node_online`` and the Availability sensor never disagree."""
+    fake_port.async_fetch.side_effect = CannotConnectError
+    for _ in range(4):
+        await coordinator.async_refresh()
+    sensor = "sensor.lab_switch_availability"
+    assert hass.states.get(sensor).state == "offline"  # type: ignore[union-attr]
+    fake_port.async_fetch.side_effect = MaxSessionsError
+    await coordinator.async_refresh()
+    assert hass.states.get(sensor).state == "online"  # type: ignore[union-attr]
+
+
+async def test_availability_sensor_follows_a_late_outage(
+    hass: HomeAssistant, coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A switch that goes silent after refusals is shown offline at once."""
+    fake_port.async_fetch.side_effect = MaxSessionsError
+    for _ in range(4):
+        await coordinator.async_refresh()
+    fake_port.async_fetch.side_effect = CannotConnectError
+    await coordinator.async_refresh()
+    assert coordinator.availability_state == "offline"
+    assert (
+        hass.states.get("sensor.lab_switch_availability").state  # type: ignore[union-attr]
+        == "offline"
+    )
+
+
+async def test_availability_sensor_follows_a_rejected_login(
+    hass: HomeAssistant, coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A rejected login after an outage proves the switch is online."""
+    fake_port.async_fetch.side_effect = CannotConnectError
+    for _ in range(3):
+        await coordinator.async_refresh()
+    fake_port.async_fetch.side_effect = InvalidAuthError
+    await coordinator.async_refresh()
+    assert (
+        hass.states.get("sensor.lab_switch_availability").state  # type: ignore[union-attr]
+        == "online"
+    )
+
+
+async def test_rejected_login_while_rebooting_is_retried(
+    hass: HomeAssistant,
+    coordinator: HiSourceCoordinator,
+    fake_port: MagicMock,
+    events: Events,
+) -> None:
+    """A switch that is still booting never starts a re-authentication."""
+    await coordinator.async_reboot()
+    fake_port.async_fetch.side_effect = InvalidAuthError
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert not hass.config_entries.flow.async_progress()
+    assert (0, "authentication_failed") not in _kinds(events)
+    fake_port.async_fetch.side_effect = None
+    _after_reboot_counters(fake_port)
+    await coordinator.async_refresh()
+    assert _kinds(events)[-1] == (0, "node_rebooted")
+
+
+async def test_rejected_login_after_the_reboot_window_ends_the_wait(
+    hass: HomeAssistant,
+    coordinator: HiSourceCoordinator,
+    fake_port: MagicMock,
+    events: Events,
+) -> None:
+    """Past the window a rejected login is reported and frees the caller."""
+    task = asyncio.create_task(coordinator.async_reboot(wait_timeout=30))
+    await _until_waiting(coordinator)
+    coordinator._reboot_deadline = 0.0  # noqa: SLF001
+    fake_port.async_fetch.side_effect = InvalidAuthError
+    await coordinator.async_refresh()
+    with pytest.raises(HomeAssistantError) as err:
+        await task
+    assert err.value.translation_key == "reboot_not_confirmed"
+    assert _kinds(events)[1:] == [
+        (0, "node_reboot_failed"),
+        (0, "authentication_failed"),
+    ]
+
+
+async def test_a_refusal_is_no_proof_of_a_reboot(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock, events: Events
+) -> None:
+    """A switch that refuses a session answered, so it was never down."""
+    await coordinator.async_reboot()
+    fake_port.async_fetch.side_effect = MaxSessionsError
+    await coordinator.async_refresh()
+    fake_port.async_fetch.side_effect = None
+    await coordinator.async_refresh()
+    assert (0, "node_rebooted") not in _kinds(events)
+
+
+async def test_cleared_counters_are_no_proof_of_a_reboot(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock, events: Events
+) -> None:
+    """Counters cleared while a reboot is pending do not confirm it."""
+    await coordinator.async_reboot()
+    _after_reboot_counters(fake_port)
+    await coordinator.async_clear_counters()
+    await coordinator.async_refresh()
+    assert (0, "node_rebooted") not in _kinds(events)
+
+
+async def test_unload_ends_a_waiting_reboot(
+    hass: HomeAssistant, coordinator: HiSourceCoordinator
+) -> None:
+    """Unloading the entry frees the caller instead of leaving it to time out."""
+    task = asyncio.create_task(coordinator.async_reboot(wait_timeout=30))
+    await _until_waiting(coordinator)
+    assert await hass.config_entries.async_unload(coordinator.config_entry.entry_id)
+    done, _ = await asyncio.wait({task}, timeout=1)
+    assert done
+    assert isinstance(task.exception(), HomeAssistantError)
+
+
+async def test_firmware_change_updates_the_device(
+    hass: HomeAssistant, coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """The device page shows the new firmware without a reload."""
+    fake_port.async_fetch.return_value = replace(
+        make_snapshot(), identity=replace(IDENTITY, firmware="V9.9")
+    )
+    await coordinator.async_refresh()
+    device = dr.async_entries_for_config_entry(
+        dr.async_get(hass), coordinator.config_entry.entry_id
+    )[0]
+    assert device.sw_version == "V9.9"
+
+
+# ------------------------------------------------------------ unapplied writes
+@pytest.mark.parametrize(
+    ("method", "kwargs", "mock", "shown", "action"),
+    [
+        (
+            "async_set_loop_prevention",
+            {"enabled": False},
+            "async_set_loop_prevention",
+            LoopPrevention(True, "00:00", (0,) * 5),
+            "loop_prevention_change",
+        ),
+        (
+            "async_set_jumbo_frame",
+            {"enabled": False},
+            "async_set_jumbo_frame",
+            JumboFrame(True, 9),
+            "jumbo_frame_change",
+        ),
+        (
+            "async_set_jumbo_frame",
+            {"enabled": True, "mtu_kb": 12},
+            "async_set_jumbo_frame",
+            JumboFrame(True, 9),
+            "jumbo_frame_change",
+        ),
+        (
+            "async_set_port_eee",
+            {"port": 1, "enabled": False},
+            "async_set_eee",
+            (True,) * 5,
+            "port_eee_change",
+        ),
+        (
+            "async_set_port_enabled",
+            {"port": 1, "enabled": False},
+            "async_set_ports_enabled",
+            (True, True, True, False, True),
+            "port_change",
+        ),
+    ],
+)
+async def test_unapplied_write_is_a_failure(
+    configured: HiSourceCoordinator,
+    fake_port: MagicMock,
+    caplog: pytest.LogCaptureFixture,
+    method: str,
+    kwargs: dict[str, Any],
+    mock: str,
+    shown: object,
+    action: str,
+) -> None:
+    """A switch that keeps the old value is an error, never a silent success."""
+    caplog.set_level(logging.INFO, logger=AUDIT)
+    received: Events = []
+    configured.async_add_event_listener(
+        lambda port, kind, data, _context: received.append((port, kind, data))
+    )
+    getattr(fake_port, mock).return_value = shown
+    with pytest.raises(NotAppliedError):
+        await getattr(configured, method)(**kwargs)
+    assert f"event={action} outcome=failure" in caplog.text
+    assert f"event={action} outcome=success" not in caplog.text
+    assert received == []
+
+
+async def test_unapplied_port_fails_only_its_own_caller(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """In a merged write the ports that did change succeed."""
+    fake_port.async_set_ports_enabled.return_value = (False, True, False, False, True)
+    results = await asyncio.gather(
+        *(coordinator.async_set_port_enabled(p, enabled=False) for p in (1, 2, 3)),
+        return_exceptions=True,
+    )
+    assert results[0] is None
+    assert isinstance(results[1], NotAppliedError)
+    assert results[2] is None
+
+
+async def test_reboot_outage_keeps_the_short_interval(
+    hass: HomeAssistant, mock_adapter: MagicMock, mock_entry: MockConfigEntry
+) -> None:
+    """A failed refresh during a reboot does not fall back to a long interval."""
+    coordinator = await _setup(hass, mock_entry, {OPT_SCAN_INTERVAL: 600})
+    await coordinator.async_reboot()
+    mock_adapter.async_fetch.side_effect = CannotConnectError
+    await coordinator.async_refresh()
+    interval = coordinator.update_interval
+    assert interval is not None
+    assert interval < timedelta(seconds=2 * BACKOFF_BASE_SECONDS)
