@@ -103,7 +103,7 @@ async def _async_reboot_node(call: ServiceCall) -> None:
     timeout = call.data[ATTR_TIMEOUT] if call.data[ATTR_WAIT] else None
     results = await asyncio.gather(
         *(
-            coordinator.async_reboot(call.context.user_id, wait_timeout=timeout)
+            coordinator.async_reboot(call.context, wait_timeout=timeout)
             for coordinator in targets
         ),
         return_exceptions=True,

@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from homeassistant.config_entries import ConfigEntryState
+from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
@@ -296,3 +297,15 @@ async def test_read_only_entities_replaced_by_controls_are_removed(
     assert registry.async_get_entity_id("switch", DOMAIN, f"{MAC}_loop_prevention")
     assert registry.async_get_entity_id("select", DOMAIN, f"{MAC}_jumbo_mtu")
     assert registry.async_get_entity_id("switch", DOMAIN, f"{MAC}_port3_port_eee")
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_home_assistant_stop_logs_out(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """A stop frees the session slot; entries are not unloaded at that point."""
+    await _setup(hass, mock_entry)
+    fake_port.async_close.assert_not_awaited()
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STOP)
+    await hass.async_block_till_done()
+    fake_port.async_close.assert_awaited_once()

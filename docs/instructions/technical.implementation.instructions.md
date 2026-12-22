@@ -106,6 +106,8 @@ uv venv --python 3.14 .venv
 ```bash
 cat > requirements_test.txt <<'EOF'
 pytest-homeassistant==2026.12.0
+# Not pinned by the line above; Home Assistant 2026.12.0 needs this version.
+habluetooth==7.2.1
 pytest-cov==7.1.0
 ruff==0.17.6
 mypy==2.4.1

@@ -51,6 +51,10 @@ class ProtectedPortError(DeviceError):
     """The operation would disable a protected port."""
 
 
+class NotAppliedError(DeviceError):
+    """The switch took a setting but still shows the old value."""
+
+
 class FeatureConflictError(DeviceError):
     """The switch cannot apply the setting while another feature is active."""
 

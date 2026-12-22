@@ -9,7 +9,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from homeassistant.components.recorder import Recorder
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Context, HomeAssistant
 from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 from homeassistant.util import dt as dt_util
@@ -221,3 +221,39 @@ def test_describe_cleans_untrusted_text() -> None:
     result = describe({"type": "link_up", "port": 1, "device_name": "A\x00" * 100})
     assert len(result["name"]) <= MAX_TEXT
     assert "\x00" not in result["name"]
+
+
+async def test_activity_names_the_user_behind_an_action(
+    recorder_mock: Recorder,
+    enable_custom_integrations: None,
+    hass: HomeAssistant,
+    hass_ws_client: ClientSessionGenerator,
+    hass_admin_user: object,
+    mock_adapter: MagicMock,
+    mock_entry: MockConfigEntry,
+) -> None:
+    """Each action is listed once on the Activity card, with the user who did it."""
+    await _setup(hass, mock_entry, mock_adapter)
+    ws_client = await hass_ws_client(hass)
+    mock_adapter.async_set_ports_enabled.return_value = (False, True, True, False, True)
+    mock_adapter.async_fetch.return_value = make_snapshot(admin=(0, 1, 1, 0, 1))
+    user_id = hass_admin_user.id  # type: ignore[attr-defined]
+    for domain, service, entity_id in (
+        ("switch", "turn_off", "switch.lab_switch_port_1_enabled"),
+        ("button", "press", "button.lab_switch_purge_counters"),
+        ("button", "press", "button.lab_switch_reboot"),
+    ):
+        await hass.services.async_call(
+            domain,
+            service,
+            {"entity_id": entity_id},
+            blocking=True,
+            context=Context(user_id=user_id),
+        )
+    await hass.async_block_till_done()
+    rows = await _rows(hass, ws_client, mock_entry)
+    assert [(r["message"], r.get("context_user_id")) for r in rows] == [
+        ("port 1 was disabled", user_id),
+        ("counters were reset", user_id),
+        ("reboot requested", user_id),
+    ]

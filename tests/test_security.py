@@ -142,6 +142,7 @@ async def test_audit_records_carry_no_secret(
     mock_entry.add_to_hass(hass)
     assert await hass.config_entries.async_setup(mock_entry.entry_id)
     await hass.async_block_till_done()
+    fake_port.async_set_ports_enabled.return_value = (False, True, True, True, True)
     await mock_entry.runtime_data.async_set_port_enabled(1, enabled=False)
     lines = [r.getMessage() for r in caplog.records if r.name == audit_logger]
     assert any("event=port_change outcome=success" in line for line in lines)

@@ -153,8 +153,10 @@ rules:
     status: done
     comment: certificate verification issue
   stale-devices:
-    status: exempt
-    comment: one device per entry
+    status: done
+    comment: >-
+      client devices go when Track all clients is turned off and can be deleted by
+      hand; the switch itself is the entry
   # Platinum
   async-dependency:
     status: exempt

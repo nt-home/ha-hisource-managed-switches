@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.switch import SwitchEntity, SwitchEntityDescription
 from homeassistant.const import EntityCategory
+from homeassistant.core import Context
 
 from .domain.models import Snapshot
 from .entity import HiSourceEntity
@@ -29,7 +30,7 @@ class FeatureSwitchDescription(SwitchEntityDescription):
     """Description of a device level feature that can be switched on and off."""
 
     value_fn: Callable[[Snapshot], bool | None]
-    set_fn: Callable[[HiSourceCoordinator, bool, str | None], Awaitable[None]]
+    set_fn: Callable[[HiSourceCoordinator, bool, Context | None], Awaitable[None]]
 
 
 FEATURE_SWITCHES: tuple[FeatureSwitchDescription, ...] = (
@@ -38,8 +39,8 @@ FEATURE_SWITCHES: tuple[FeatureSwitchDescription, ...] = (
         translation_key="loop_prevention",
         entity_category=EntityCategory.CONFIG,
         value_fn=lambda s: s.system.loop_prevention,
-        set_fn=lambda c, on, user: c.async_set_loop_prevention(
-            enabled=on, user_id=user
+        set_fn=lambda c, on, context: c.async_set_loop_prevention(
+            enabled=on, context=context
         ),
     ),
     FeatureSwitchDescription(
@@ -47,7 +48,9 @@ FEATURE_SWITCHES: tuple[FeatureSwitchDescription, ...] = (
         translation_key="jumbo_frame",
         entity_category=EntityCategory.CONFIG,
         value_fn=lambda s: s.system.jumbo_enabled,
-        set_fn=lambda c, on, user: c.async_set_jumbo_frame(enabled=on, user_id=user),
+        set_fn=lambda c, on, context: c.async_set_jumbo_frame(
+            enabled=on, context=context
+        ),
     ),
 )
 
@@ -93,7 +96,7 @@ class PortEnabledSwitch(HiSourceEntity, SwitchEntity):
         assert port is not None  # noqa: S101
         await self.async_run_command(
             lambda: self.coordinator.async_set_port_enabled(
-                port, enabled=enabled, user_id=self._user_id
+                port, enabled=enabled, context=self._context
             )
         )
 
@@ -126,7 +129,7 @@ class PortEeeSwitch(HiSourceEntity, SwitchEntity):
         assert port is not None  # noqa: S101
         await self.async_run_command(
             lambda: self.coordinator.async_set_port_eee(
-                port, enabled=enabled, user_id=self._user_id
+                port, enabled=enabled, context=self._context
             )
         )
 
@@ -159,6 +162,6 @@ class FeatureSwitch(HiSourceEntity, SwitchEntity):
     async def _async_set(self, *, enabled: bool) -> None:
         await self.async_run_command(
             lambda: self.entity_description.set_fn(
-                self.coordinator, enabled, self._user_id
+                self.coordinator, enabled, self._context
             )
         )

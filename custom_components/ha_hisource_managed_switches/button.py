@@ -12,7 +12,7 @@ from .domain.errors import DeviceError, RebootPendingError
 from .entity import HiSourceEntity
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant
+    from homeassistant.core import Context, HomeAssistant
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
     from .coordinator import HiSourceConfigEntry, HiSourceCoordinator
@@ -50,14 +50,14 @@ class _MaintenanceButton(HiSourceEntity, ButtonEntity):
         """
         return True
 
-    async def _async_run(self, user_id: str | None) -> None:
+    async def _async_run(self, context: Context | None) -> None:
         raise NotImplementedError
 
     async def async_press(self) -> None:
         """Run the action once after the administrator check."""
         await self.async_require_admin()
         try:
-            await self._async_run(self._user_id)
+            await self._async_run(self._context)
         except DeviceError as exc:
             pending = isinstance(exc, RebootPendingError)
             key = "reboot_pending" if pending else "command_failed"
@@ -75,8 +75,8 @@ class RebootButton(_MaintenanceButton):
         """Create the button."""
         super().__init__(coordinator, "reboot")
 
-    async def _async_run(self, user_id: str | None) -> None:
-        await self.coordinator.async_reboot(user_id)
+    async def _async_run(self, context: Context | None) -> None:
+        await self.coordinator.async_reboot(context)
 
 
 class ClearCountersButton(_MaintenanceButton):
@@ -86,5 +86,5 @@ class ClearCountersButton(_MaintenanceButton):
         """Create the button."""
         super().__init__(coordinator, "clear_counters")
 
-    async def _async_run(self, user_id: str | None) -> None:
-        await self.coordinator.async_clear_counters(user_id)
+    async def _async_run(self, context: Context | None) -> None:
+        await self.coordinator.async_clear_counters(context)

@@ -1,5 +1,5 @@
 # HiSource Managed Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.5.1-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-1.5.2-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connection and Availability sensors, System Information and System Config diagnostics, reboot and counter-reset buttons, a Network clients count with optional client join and leave events and presence trackers, and automation events.
 
@@ -46,7 +46,7 @@ Home Assistant custom integration that monitors and controls HiSource S21 manage
 1. Add the repository to HACS as a custom integration repository and install HiSource Managed Switches, or copy `custom_components/ha_hisource_managed_switches` into the `custom_components` directory of the Home Assistant configuration.
 2. Restart Home Assistant.
 3. Add the integration under Settings, Devices & services.
-4. To remove it, delete the switch under Devices & services and restart Home Assistant. The encryption key store is deleted together with the last switch, and the integration logs out of the switch when it unloads.
+4. To remove it, delete the switch under Devices & services and restart Home Assistant. The encryption key store is deleted together with the last switch, and the integration logs out of the switch when it unloads and when Home Assistant stops.
 
 To run the checks, install the development dependencies:
 
@@ -59,7 +59,7 @@ pip install -r requirements_test.txt
 The integration is configured through the Home Assistant user interface (config flow). No environment variables are used.
 
 - **Setup** is one page with these fields: Host, Port, User name, Password, Use SSL, Verify SSL certificate and Pin the switch certificate. After the switch is validated, Home Assistant's own Name and assign dialog sets the device name and area.
-  - Host accepts a host name, an IP address or a full URL such as `https://switch.example.org`; a URL sets SSL and the port (443 for `https`, 80 for `http`).
+  - Host accepts a host name, an IP address or a full URL such as `https://switch.example.org`; a URL sets SSL and the port (443 for `https`, 80 for `http`, unless it names one), and the Port and Use SSL fields are then ignored.
   - Port is optional; leave it empty to use 80 (443 with SSL).
   - User name defaults to `admin`. User name and password are at most 16 characters.
   - Use SSL is on by default; switch it off if the switch or proxy listens on plain HTTP. Verify SSL certificate is on by default and is used only with Use SSL; turn it off only for a self-signed certificate, and while it is off without a pin a repair issue stays raised.
@@ -77,7 +77,7 @@ The integration is configured through the Home Assistant user interface (config 
 - Controls list the port switches, then Purge counters, then Reboot (its entity ID is `button.<switch>_reboot` for new installations; an existing installation keeps the entity ID it already has). Both buttons have no entity category, so they stay in Controls; the Configuration card holds the switchable features. Both buttons are enabled by default (an entity that an earlier version registered as disabled by the integration is enabled when the switch loads; one you disabled yourself stays disabled).
 - Entities that do the same job as in the ha-linksys-velop integration use the same icons: Availability (power plug, crossed out while offline), Connection, Cloud connection, IP address, Firmware, Device online since and Device events.
 - This integration was renamed from HiSource Smart Switches to HiSource Managed Switches: the domain is now `ha_hisource_managed_switches`, so remove the old integration and add the switch again after updating.
-- Every port and device event is also fired on the bus as `ha_hisource_managed_switches_event`; the logbook lists it on the device's Activity card. Home Assistant also lists entity state changes there, so a reload or restart shows entities as Unavailable.
+- Every port and device event is also fired on the bus as `ha_hisource_managed_switches_event`; the logbook lists it on the device's Activity card. Home Assistant also lists entity state changes there, so a reload or restart shows entities as Unavailable. An entry caused by a user or an automation names it; a change found by a refresh has no cause.
 - The Network MAC address diagnostic is enabled by default; an entity that an earlier version registered as disabled is enabled when the switch loads, and one you disabled yourself stays disabled. Network addresses (subnet mask, gateway, DNS server), per-port configuration, speed limit and storm entities are disabled by default; enable them in the entity settings.
 - Configuration files: `custom_components/ha_hisource_managed_switches/manifest.json`, `hacs.json`, `pyproject.toml`.
 - **Supported devices.** Verified on the HiSource S21-5G (five copper ports, firmware `V2.0.1_20250416`, SoC AN8855) and on the same model behind a TLS-terminating reverse proxy. Other HiSource models with the same web interface may work but are not verified.
@@ -85,13 +85,15 @@ The integration is configured through the Home Assistant user interface (config 
 - **Security.** Host, port, user name and password are stored encrypted (Fernet) with a key kept in a separate private store. The key rotates after 365 days or on demand with the administrator-only action `ha_hisource_managed_switches.rotate_secret_key`; the previous key is kept for one day after a rotation, then removed. Port switches and buttons need an administrator when a user triggers them. Port changes, Reboot, Purge counters, key rotation, refused changes and failed sign-ins are written to the log as `audit` lines with the user id when there is one, and never with a password, address or MAC address. Diagnostics redact host, port, user name, password, MAC address and serial number.
 - **Known limitations.**
   - The switch serves HTTP only, so the login and the session cookie cross the network unencrypted unless a TLS proxy is in front. Place the switch on an isolated management network.
-  - The switch allows only a few open sessions. The integration holds one and logs out on unload; close other browser sessions if setup reports no free session.
-  - Reboot sends one command and then checks that the switch really rebooted: an outage, or traffic counters that start over, counts as proof (verified on hardware, where the switch answers again within seconds). With no proof after 180 seconds the `node_reboot_failed` event fires; a switch that is still silent then is reported as unreachable and offline, and a new reboot is accepted. A second press while a reboot is pending is refused. The Reboot and Purge counters buttons stay available during a reboot.
+  - The switch allows only a few open sessions. The integration holds one and logs out on unload and when Home Assistant stops; close other browser sessions if setup reports no free session.
+  - Reboot sends one command and then checks that the switch really rebooted: an outage, or traffic counters that start over, counts as proof (verified on hardware, where the switch answers again within seconds). It checks again within seconds, whatever the status refresh interval. A refusal, such as the session limit, is no proof, and a login that is rejected while the switch boots is tried again. With no proof after 180 seconds the `node_reboot_failed` event fires; a switch that is still silent then is reported as unreachable and offline, and a new reboot is accepted. A second press while a reboot is pending is refused. The Reboot and Purge counters buttons stay available during a reboot.
   - The uplink port is inferred, because the switch has no uplink setting: it is the port with a link that carries the most learned MAC addresses that are not static bindings. A tie or an empty table keeps the last known port (unknown at first), and a change must hold for two refreshes.
   - The Cloud Connection page is read only and never changed.
   - Clients are the static bindings plus the MAC addresses the switch has learned, so they include other network devices (routers, access points, other switches) and carry no names or IP addresses; the events and trackers use the MAC address. Trackers follow only learned addresses (a static binding alone never makes a client home), and at most 512 trackers are registered per switch. A switch keeps an address for about five minutes after the device goes quiet, so a disconnect shows up with that delay, on top of the two refreshes a change must hold before an event fires. The first table after a start fires no events.
   - If another switch answers at the configured address, refreshes fail with "A different switch answers at the configured address" and every change is refused until the configured switch is back.
-  - Turning Client join and leave events or Track all clients off removes the client event entity or the trackers when the switch reloads (saving the options reloads it).
+  - A change that the switch accepts but does not apply is reported as a failed command, and the entity shows the value the switch still has.
+  - The MAC address table is read in at most 12 answers of 16 rows, so with more than 192 rows the Network clients count, the client events, the trackers and the uplink port keep their last values.
+  - Turning Client join and leave events or Track all clients off removes the client event entity, or the trackers and their devices, when the switch reloads (saving the options reloads it). A client device can also be deleted by hand on its device page. A tracked client that is away after a restart is shown as Away, not as Unavailable.
 - **Troubleshooting.** The setup and repair messages name the cause:
   - Cannot connect: check host, port, SSL and that the switch answers in a browser. An `HTTP 502` from a proxy means the proxy cannot reach the switch or is missing the header mappings above.
   - Invalid authentication: re-enter the password when Home Assistant asks, or check the user name; both are at most 16 characters.
@@ -135,7 +137,7 @@ The switch reports no uptime of its own, so Device online since counts from the 
 | `device_recovered`      | A refresh succeeds after one or more failed refreshes                        | none                                      | `<name> answers again`                 |
 | `node_offline`          | The Availability sensor becomes `offline` (not fired while a reboot is under way)    | none                                      | `<name> went offline`                  |
 | `node_online`           | The Availability sensor returns to `online` after `node_offline`                      | none                                      | `<name> came back online`              |
-| `node_reboot_requested` | The Reboot button is pressed                                                         | none                                      | `<name> reboot requested`             |
+| `node_reboot_requested` | The Reboot button or the `reboot_node` action is used                                | none                                      | `<name> reboot requested`             |
 | `node_rebooted`         | The switch answers again after a reboot from Home Assistant and showed proof of it (an outage or counters that started over) | none                                      | `<name> rebooted`                     |
 | `node_reboot_failed`    | No proof of a reboot within 180 seconds of the command                                | none                                      | `<name> did not reboot (no sign of a reboot was seen)` |
 | `uplink_changed`        | The uplink port moved to another port and stayed there for two refreshes              | `previous` (old port), `new` (port)       | `<name> uplink port changed from port <previous> to port <new>` |
@@ -170,6 +172,8 @@ The switch reports no uptime of its own, so Device online since counts from the 
 | `client_left`   | A MAC address leaves the table of its port     | `<name> <MAC> disconnected from port 3`     |
 
 Every event carries `port`, `previous`, `new` and `timestamp` (UTC ISO 8601). Events carry no host, password or switch MAC address (client events carry the MAC address of the client). An event is detected between two refreshes, so its delay is at most one status refresh interval, and a change shorter than the interval is not seen. Port loop events need the slower System Config read, so they can arrive a few minutes late.
+
+Events fire after the entities show the change, so the conditions and templates of an automation read the new states. An event caused by a switch, button, select or action call carries the context of that call, so Activity and automation traces show who or what caused it.
 
 **Bus event.** `ha_hisource_managed_switches_event` has the fields `type`, `port`, `previous`, `new`, `timestamp`, `device_id` and `device_name`, plus `client_mac` and `client_name` for client events:
 
@@ -292,6 +296,8 @@ automation:
             {{ trigger.to_state.attributes.previous }} to port
             {{ trigger.to_state.attributes.new }}
 ```
+
+**Upgrading to 1.5.2.** No entity, event or option is renamed. A change that the switch does not apply now fails instead of being reported as done, so an automation that must go on after such a failure needs `continue_on_error`. Devices of clients that no tracker uses are removed while Track all clients is off.
 
 **Upgrading to 1.3.0.** Network clients now also counts the static MAC bindings, so the number can rise. A new Uplink port sensor and the `uplink_changed` and `node_reboot_failed` device events are added. `node_rebooted` now fires only when a reboot is proven. Reboot now sends the command once, so a failed-command message after pressing it no longer hides a reboot that happened.
 

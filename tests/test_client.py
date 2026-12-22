@@ -499,3 +499,26 @@ async def test_request_after_close_is_a_connection_error(make_client: Factory) -
         await client.request("/portCur.xml")
     await client.close()
     assert len(emu.calls("/logout.cgi")) == 1
+
+
+async def test_half_finished_logins_never_pile_up_sessions(
+    make_client: Factory,
+) -> None:
+    """Each new login first frees the slot of a login whose check failed."""
+    client, emu = await make_client()
+    real = client._fetch  # noqa: SLF001
+
+    async def flaky(path: str, params: object = None, data: object = None) -> str:
+        if path == mod.PATH_PROTECTED and data is None:
+            raise CannotConnectError
+        return await real(path, params, data)  # type: ignore[arg-type]
+
+    client._fetch = flaky  # type: ignore[method-assign]  # noqa: SLF001
+    for _ in range(3):
+        with pytest.raises(CannotConnectError):
+            await client.request("/portCur.xml")
+    client._fetch = real  # type: ignore[method-assign]  # noqa: SLF001
+    await client.request("/portCur.xml")
+    assert len(emu.sessions) == 1
+    await client.close()
+    assert emu.sessions == set()
