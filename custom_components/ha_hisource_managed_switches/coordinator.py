@@ -281,8 +281,10 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             except DeviceError as exc:
                 self._defer_events()
                 # A switch that is still booting can show its login page; only a
-                # rejection outside the reboot window is about the credentials.
-                if isinstance(exc, InvalidAuthError) and not self._reboot_window_open:
+                # rejection outside the reboot is about the credentials.
+                if isinstance(exc, InvalidAuthError) and not (
+                    self._reboot_window_open or self._return_awaited
+                ):
                     self._register_auth_failure()
                     raise ConfigEntryAuthFailed(
                         translation_domain=DOMAIN, translation_key="invalid_auth"
@@ -343,6 +345,11 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         """Return True while a pending reboot may still be confirmed."""
         return self._rebooting and time.monotonic() < self._reboot_deadline
 
+    @property
+    def _return_awaited(self) -> bool:
+        """Return True while a caller waits for a switch that was seen going down."""
+        return self._reboot_outage and bool(self._reboot_waiters)
+
     def _settle_waiters(self, verdict: str) -> None:
         """Tell every caller that waits for the reboot how it ended."""
         for waiter in self._reboot_waiters:
@@ -370,6 +377,9 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         verdict = self._reboot_verdict(snapshot)
         if verdict is not None:
             self._settle_waiters(verdict)
+        elif self._return_awaited:
+            # Back after the confirmation window, within the timeout of the caller.
+            self._settle_waiters("confirmed")
         if verdict == "confirmed":
             self._emit_device("node_rebooted")
             self._unreachable = False
@@ -395,15 +405,16 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         """End a pending reboot whose confirmation window has passed.
 
         A switch that stays silent past ``REBOOT_CONFIRM_SECONDS`` is reported like
-        any other unreachable switch, and the waiting callers learn that the reboot
-        was not confirmed, so a new reboot is accepted again.
+        any other unreachable switch, and a new reboot is accepted again. Callers
+        waiting for a switch that went down keep waiting until their own timeout;
+        without an outage they learn at once that the reboot was not confirmed.
         """
         if not self._rebooting or self._reboot_window_open:
             return
         self._rebooting = False
-        self._settle_waiters("failed")
         if not self._reboot_outage:
             # The switch only refused; it was never seen going down.
+            self._settle_waiters("failed")
             self._emit_device("node_reboot_failed")
         if self.consecutive_failures > DEGRADED_AFTER_FAILURES:
             # The usual announcement at the threshold was held back by the reboot.
@@ -454,6 +465,10 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             # The base class skips listener updates on repeated failures, so
             # publish the connection and availability sensor changes.
             self.async_update_listeners()
+        if self._return_awaited:
+            # No back-off, or the return is noticed only after the caller gave up.
+            self.update_interval = timedelta(seconds=BACKOFF_BASE_SECONDS)
+            return
         backoff = min(
             BACKOFF_BASE_SECONDS * 2 ** (self.consecutive_failures - 1),
             MAX_BACKOFF_SECONDS,
@@ -681,8 +696,8 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         """Reboot the switch once and mark the entities unavailable.
 
         With ``wait_timeout`` the call returns only once the reboot is confirmed
-        (the switch answers again) and raises when it is not within that time or
-        when no sign of the reboot is seen.
+        (the switch answers again) and raises when it is not within that time, or
+        when no sign of the reboot is seen within ``REBOOT_CONFIRM_SECONDS``.
         """
         entry_id = self.config_entry.entry_id
         user_id = _user_id(context)

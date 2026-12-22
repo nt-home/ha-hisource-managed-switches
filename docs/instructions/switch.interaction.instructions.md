@@ -187,7 +187,7 @@ Encoding taken from the UI's `do_submit()` (read, not run): the query is `port_b
 
 **Clear-counters test (port 4, 2026-12-01).** `clear_mib_counter.cgi?port_bitmap=8` returned HTTP 200 with a 43-byte body, an all-zero table in the `mibState.xml` layout (`0,0,0,0,0,;0,0,0,0,0,;0,0,0,0,0,;0,0,0,0,0,`). Port 4's counters were already `0`, so no change was observable there, and the counters of ports 1, 2, 3 and 5 kept increasing normally (the mask did not leak to other ports). Not yet shown: that the call actually zeroes a live port, and whether it clears counters on the device or only moves a display baseline. That needs a live port and loses its history, so it was not run. Do not treat the zero body as the new counter values.
 
-**Reboot test (production unit, 2026-12-04).** One `reboot.cgi?reboot_op=reboot` was accepted without error and the switch answered again within 11 seconds with traffic counters that had started over; no outage was seen at a 4 second poll. Rules that follow: send the command exactly once after a read that proves the session (a login page or a dropped connection after it means the command was taken, and a retry would reboot the switch twice); prove the reboot by an outage **or** by counters that are lower than before; if neither shows within 180 seconds report `node_reboot_failed`; refuse a second reboot while one is pending.
+**Reboot test (production unit, 2026-12-04).** One `reboot.cgi?reboot_op=reboot` was accepted without error and the switch answered again within 11 seconds with traffic counters that had started over; no outage was seen at a 4 second poll. Rules that follow: send the command exactly once after a read that proves the session (a login page or a dropped connection after it means the command was taken, and a retry would reboot the switch twice); prove the reboot by an outage **or** by counters that are lower than before; if neither shows within 180 seconds report `node_reboot_failed`; refuse a second reboot while one is pending; a `reboot_node` call that waits for a switch that went down ends only at its own timeout, never at the 180 seconds.
 
 **The write response is the refreshed Port Settings page.** Parse `all_info` from the response and use it as the confirmed new state; this saves a request and avoids a read-after-write race.
 
@@ -325,7 +325,7 @@ Behavioural rules:
 ## 8. Reliability and performance
 
 - Request budget per poll: 3 GETs (config, status, counters) plus the MAC table scan (one start and normally one read), sequential, about 1–3 s on this device [I]; a refresh that also renews the identity or reads one System Config page stays within 6 requests. Keep the refresh duration under 50 % of the interval, as the technical requirements demand. If the device is slow, poll the counters on a slower cadence than link status.
-- Back-off on failure: exponential, 10 s up to 5 min, reset on success. Entities become `unavailable`, not off.
+- Back-off on failure: exponential, 10 s up to 5 min, reset on success. No back-off (a fixed 10 s) while a `reboot_node` call waits for a switch that went down. Entities become `unavailable`, not off.
 - Do not poll at the UI's 1.5 s rate.
 - Detect "device busy": a timeout during a poll must not trigger re-login (that would burn a session slot); only the stub body does.
 - Log request duration at debug level; never log the password or cookie.

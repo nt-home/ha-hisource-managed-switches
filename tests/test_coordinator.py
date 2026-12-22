@@ -25,6 +25,7 @@ from custom_components.ha_hisource_managed_switches.const import (
     MAX_BACKOFF_SECONDS,
     OPT_PROTECTED_PORTS,
     OPT_SCAN_INTERVAL,
+    REBOOT_CONFIRM_SECONDS,
 )
 from custom_components.ha_hisource_managed_switches.coordinator import (
     HiSourceCoordinator,
@@ -954,22 +955,74 @@ async def test_reboot_that_never_comes_back_reports_offline(
     assert fake_port.async_reboot.await_count == 2
 
 
-async def test_expired_reboot_fails_its_waiter(
-    coordinator: HiSourceCoordinator, fake_port: MagicMock
+async def test_waiting_reboot_outlasts_the_confirmation_window(
+    coordinator: HiSourceCoordinator,
+    fake_port: MagicMock,
+    events: Events,
+    freezer: Any,
 ) -> None:
-    """A caller waiting for the reboot learns that it was never confirmed."""
-
-    async def _fail_after_deadline() -> None:
-        fake_port.async_fetch.side_effect = CannotConnectError
-        await asyncio.sleep(0)
-        coordinator._reboot_deadline = 0.0  # noqa: SLF001
+    """A switch that went down is waited for until the timeout of the caller."""
+    task = asyncio.create_task(coordinator.async_reboot(wait_timeout=600))
+    await _until_waiting(coordinator)
+    fake_port.async_fetch.side_effect = CannotConnectError
+    await coordinator.async_refresh()
+    freezer.tick(REBOOT_CONFIRM_SECONDS + 1)
+    for _ in range(5):
         await coordinator.async_refresh()
-
-    task = asyncio.ensure_future(_fail_after_deadline())
-    with pytest.raises(HomeAssistantError) as err:
-        await coordinator.async_reboot(wait_timeout=5)
+        # No back-off while a caller waits, or the return is noticed too late.
+        assert coordinator.update_interval == timedelta(seconds=BACKOFF_BASE_SECONDS)
+    assert not task.done()
+    assert (0, "node_offline") in _kinds(events)
+    fake_port.async_fetch.side_effect = None
+    await coordinator.async_refresh()
     await task
-    assert err.value.translation_key == "reboot_not_confirmed"
+    assert (0, "node_online") in _kinds(events)
+    assert (0, "node_reboot_failed") not in _kinds(events)
+    assert coordinator.update_interval == timedelta(seconds=DEFAULT_SCAN_INTERVAL)
+
+
+async def test_waiting_reboot_tolerates_a_late_login_page(
+    hass: HomeAssistant,
+    coordinator: HiSourceCoordinator,
+    fake_port: MagicMock,
+    freezer: Any,
+) -> None:
+    """A slow boot that shows the login page never starts a re-authentication."""
+    task = asyncio.create_task(coordinator.async_reboot(wait_timeout=600))
+    await _until_waiting(coordinator)
+    fake_port.async_fetch.side_effect = CannotConnectError
+    await coordinator.async_refresh()
+    freezer.tick(REBOOT_CONFIRM_SECONDS + 1)
+    fake_port.async_fetch.side_effect = InvalidAuthError
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert not hass.config_entries.flow.async_progress()
+    assert not task.done()
+    fake_port.async_fetch.side_effect = None
+    await coordinator.async_refresh()
+    await task
+
+
+async def test_back_off_and_login_checks_return_after_the_wait(
+    hass: HomeAssistant, coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """A wait that timed out leaves no quick polling or tolerance behind."""
+    fake_port.async_fetch.side_effect = CannotConnectError
+    task = asyncio.create_task(coordinator.async_reboot(wait_timeout=0.05))
+    await _until_waiting(coordinator)
+    await coordinator.async_refresh()
+    with pytest.raises(HomeAssistantError) as err:
+        await task
+    assert err.value.translation_key == "reboot_wait_timeout"
+    coordinator._reboot_deadline = 0.0  # noqa: SLF001
+    await coordinator.async_refresh()
+    interval = coordinator.update_interval
+    assert interval is not None
+    assert interval >= timedelta(seconds=DEFAULT_SCAN_INTERVAL)
+    fake_port.async_fetch.side_effect = InvalidAuthError
+    await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert hass.config_entries.flow.async_progress()
 
 
 async def test_concurrent_reboots_send_one_command(

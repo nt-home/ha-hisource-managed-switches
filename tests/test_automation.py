@@ -9,10 +9,15 @@ from unittest.mock import MagicMock
 
 import pytest
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry as dr
 from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry, async_capture_events
 
-from custom_components.ha_hisource_managed_switches.const import EVENT_BUS_NAME
+from custom_components.ha_hisource_managed_switches.const import (
+    DOMAIN,
+    EVENT_BUS_NAME,
+    REBOOT_CONFIRM_SECONDS,
+)
 from custom_components.ha_hisource_managed_switches.domain.errors import (
     CannotConnectError,
 )
@@ -152,3 +157,61 @@ async def test_write_events_still_fire_after_a_cancelled_refresh(
     await mock_entry.runtime_data.async_set_port_enabled(1, enabled=False)
     await hass.async_block_till_done()
     assert len(seen) == 1
+
+
+@pytest.mark.usefixtures("mock_adapter")
+@pytest.mark.parametrize("returns", [True, False], ids=["comes back", "stays silent"])
+async def test_automation_notifies_only_once_the_switch_is_back(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    fake_port: MagicMock,
+    freezer: Any,
+    returns: bool,
+) -> None:
+    """The step after reboot_node runs after the return, and only then."""
+    mock_entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    (device,) = dr.async_entries_for_config_entry(
+        dr.async_get(hass), mock_entry.entry_id
+    )
+    assert await async_setup_component(
+        hass,
+        "automation",
+        {
+            "automation": {
+                "triggers": {"trigger": "event", "event_type": "weekly_restart"},
+                "actions": [
+                    {
+                        "action": f"{DOMAIN}.reboot_node",
+                        "data": {
+                            "device_id": [device.id],
+                            "wait_for_online": True,
+                            "timeout": 1200,
+                        },
+                    },
+                    {"event": SEEN},
+                ],
+            }
+        },
+    )
+    seen = async_capture_events(hass, SEEN)
+    coordinator = mock_entry.runtime_data
+    hass.bus.async_fire("weekly_restart")
+    for _ in range(100):
+        if coordinator._reboot_waiters:  # noqa: SLF001
+            break
+        await asyncio.sleep(0)
+    fake_port.async_reboot.assert_awaited_once()
+    fake_port.async_fetch.side_effect = CannotConnectError
+    await coordinator.async_refresh()
+    freezer.tick(REBOOT_CONFIRM_SECONDS + 60)
+    await coordinator.async_refresh()
+    assert seen == []
+    if returns:
+        fake_port.async_fetch.side_effect = None
+        await coordinator.async_refresh()
+    else:
+        assert await hass.config_entries.async_unload(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    assert len(seen) == (1 if returns else 0)
