@@ -396,9 +396,9 @@ async def test_logbook_text_for_clients() -> None:
     joined = describe(
         {"type": "client_joined", "client_mac": A, "port": 3, "device_name": "Lab"}
     )
-    assert joined["message"] == f"{A} connected on port 3"
+    assert joined["message"] == f"Client {A} connected on port 3"
     left = describe({"type": "client_left", "client_mac": A, "port": 3})
-    assert left["message"] == f"{A} disconnected from port 3"
+    assert left["message"] == f"Client {A} disconnected from port 3"
 
 
 @pytest.fixture

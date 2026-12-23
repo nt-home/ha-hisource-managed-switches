@@ -19,7 +19,7 @@ def format_online_for(elapsed: timedelta) -> str:
     """Return ``elapsed`` as years, months, weeks, days, hours and minutes.
 
     Zero parts are left out, for example ``1 week, 2 days, 3 hours, 5 minutes``;
-    anything under one minute reads ``less than a minute``.
+    anything under one minute reads ``Less than a minute``.
     """
     seconds = max(int(elapsed.total_seconds()), 0)
     parts: list[str] = []
@@ -27,4 +27,4 @@ def format_online_for(elapsed: timedelta) -> str:
         amount, seconds = divmod(seconds, size)
         if amount:
             parts.append(f"{amount} {name}{'' if amount == 1 else 's'}")
-    return ", ".join(parts) or "less than a minute"
+    return ", ".join(parts) or "Less than a minute"

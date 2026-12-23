@@ -1,5 +1,5 @@
 # HiSource Managed Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-2.0.0-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-2.0.1-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connectivity and Availability sensors, System Information and System Config diagnostics, reboot and counter-reset buttons, a Network clients count with optional client join and leave events and presence trackers, and automation events.
 
@@ -28,7 +28,7 @@ Home Assistant custom integration that monitors and controls HiSource S21 manage
 - Reports the **Uplink port** (the port that leads to the rest of the network) and fires the `uplink_changed` event when it moves, so an automation can react.
 - Offers an optional **Clients** section in the options (all off by default): client join and leave events, presence trackers for every client (disabled by default) and a consider-home time.
 - Names the hub `HiSource <model> <last 4 characters of the serial>` (for example `HiSource AN8855 1234`); the device keeps the name set on the switch.
-- Lists link changes, outages, reboots, firmware updates and failed sign-ins on the Activity card of the device page as short sentences (for example `Lab switch port 3 link is down`).
+- Lists link changes, outages, reboots, firmware updates and failed sign-ins on the Activity card of the device page as short sentences in sentence case, beside the device name (for example `Port 3 link is down`).
 - Names entities by group so the device page lists them in priority order: Availability, Connectivity, Device events (Sensors card); Device, Feature, Network, then Port N (Diagnostic card); ports, Purge counters, then Reboot (Controls card).
 - Pins the switch certificate (on by default, used with Use SSL on and Verify SSL certificate off): setup reads the certificate the switch presents, keeps its SHA-256 fingerprint and refuses any other certificate afterwards, before the password is sent. After a switch reset or certificate renewal a repair issue appears; run Reconfigure with **Pin the switch certificate** on to pin the new certificate once you have confirmed the change.
 - Stores the host, port, user name and password encrypted, decrypts them only when a connection is built, and ships a CycloneDX software bill of materials and a provenance attestation with every release.
@@ -133,43 +133,43 @@ The switch reports no uptime of its own, so Device online since counts from the 
 
 | Event type              | When                                                                                  | Extra fields                              | Activity card                          |
 | ----------------------- | ------------------------------------------------------------------------------------- | ----------------------------------------- | -------------------------------------- |
-| `device_unreachable`    | Three failed refreshes in a row (Connectivity is `off`)                | none                                      | `<name> stopped answering`             |
-| `device_recovered`      | A refresh succeeds after one or more failed refreshes                        | none                                      | `<name> answers again`                 |
-| `node_offline`          | The Availability sensor becomes `offline` (not fired while a reboot is under way)    | none                                      | `<name> went offline`                  |
-| `node_online`           | The Availability sensor returns to `online` after `node_offline`                      | none                                      | `<name> came back online`              |
-| `node_reboot_requested` | The Reboot button or the `reboot_node` action is used                                | none                                      | `<name> reboot requested`             |
-| `node_rebooted`         | The switch answers again after a reboot from Home Assistant and showed proof of it (an outage or counters that started over) | none                                      | `<name> rebooted`                     |
-| `node_reboot_failed`    | No proof of a reboot within 180 seconds of the command                                | none                                      | `<name> did not reboot (no sign of a reboot was seen)` |
-| `uplink_changed`        | The uplink port moved to another port and stayed there for two refreshes              | `previous` (old port), `new` (port)       | `<name> uplink port changed from port <previous> to port <new>` |
-| `node_firmware_updated` | The firmware version changes between two refreshes                                    | `previous` (old version), `new` (version) | `<name> updated to firmware <version>` |
-| `counters_reset`        | The Purge counters button succeeds                                                    | none                                      | `<name> counters were reset`           |
-| `authentication_failed` | The switch rejects the stored login                                                   | none                                      | `<name> sign-in failed`                |
-| `loop_prevention_enabled` | Loop prevention is turned on (from Home Assistant or on the switch)               | `previous` `disabled`, `new` `enabled`    | `<name> loop prevention was enabled`   |
-| `loop_prevention_disabled` | Loop prevention is turned off                                                    | `previous` `enabled`, `new` `disabled`    | `<name> loop prevention was disabled`  |
-| `jumbo_frame_enabled`   | Jumbo frame is turned on                                                              | `previous` `disabled`, `new` `enabled`    | `<name> jumbo frame was enabled`       |
-| `jumbo_frame_disabled`  | Jumbo frame is turned off                                                             | `previous` `enabled`, `new` `disabled`    | `<name> jumbo frame was disabled`      |
-| `jumbo_mtu_changed`     | The jumbo frame size changes while the feature stays on                               | `previous` and `new` size in kB           | `<name> jumbo frame MTU changed from 9 kB to 15 kB` |
+| `device_unreachable`    | Three failed refreshes in a row (Connectivity is `off`)                | none                                      | `Stopped answering`             |
+| `device_recovered`      | A refresh succeeds after one or more failed refreshes                        | none                                      | `Answers again`                 |
+| `node_offline`          | The Availability sensor becomes `offline` (not fired while a reboot is under way)    | none                                      | `Went offline`                  |
+| `node_online`           | The Availability sensor returns to `online` after `node_offline`                      | none                                      | `Came back online`              |
+| `node_reboot_requested` | The Reboot button or the `reboot_node` action is used                                | none                                      | `Reboot requested`             |
+| `node_rebooted`         | The switch answers again after a reboot from Home Assistant and showed proof of it (an outage or counters that started over) | none                                      | `Rebooted`                     |
+| `node_reboot_failed`    | No proof of a reboot within 180 seconds of the command                                | none                                      | `Did not reboot (no sign of a reboot was seen)` |
+| `uplink_changed`        | The uplink port moved to another port and stayed there for two refreshes              | `previous` (old port), `new` (port)       | `Uplink port changed from port <previous> to port <new>` |
+| `node_firmware_updated` | The firmware version changes between two refreshes                                    | `previous` (old version), `new` (version) | `Updated to firmware <version>` |
+| `counters_reset`        | The Purge counters button succeeds                                                    | none                                      | `Counters were reset`           |
+| `authentication_failed` | The switch rejects the stored login                                                   | none                                      | `Sign-in failed`                |
+| `loop_prevention_enabled` | Loop prevention is turned on (from Home Assistant or on the switch)               | `previous` `disabled`, `new` `enabled`    | `Loop prevention was enabled`   |
+| `loop_prevention_disabled` | Loop prevention is turned off                                                    | `previous` `enabled`, `new` `disabled`    | `Loop prevention was disabled`  |
+| `jumbo_frame_enabled`   | Jumbo frame is turned on                                                              | `previous` `disabled`, `new` `enabled`    | `Jumbo frame was enabled`       |
+| `jumbo_frame_disabled`  | Jumbo frame is turned off                                                             | `previous` `enabled`, `new` `disabled`    | `Jumbo frame was disabled`      |
+| `jumbo_mtu_changed`     | The jumbo frame size changes while the feature stays on                               | `previous` and `new` size in kB           | `Jumbo frame MTU changed from 9 kB to 15 kB` |
 
 **Port events.** Fired on the port event entity, with the port number in `port`. No event fires on the first refresh after setup.
 
 | Event type           | When                                                  | Extra fields                                  | Activity card                                    |
 | -------------------- | ----------------------------------------------------- | --------------------------------------------- | ------------------------------------------------ |
-| `link_up`            | The link of a port comes up                           | `previous` `down`, `new` `up`                 | `<name> port 3 link is up`                       |
-| `link_down`          | The link of a port goes down                          | `previous` `up`, `new` `down`                 | `<name> port 3 link is down`                     |
-| `port_enabled`       | A port is enabled                                     | `previous` `disabled`, `new` `enabled`        | `<name> port 3 was enabled`                      |
-| `port_disabled`      | A port is disabled                                    | `previous` `enabled`, `new` `disabled`        | `<name> port 3 was disabled`                     |
-| `port_speed_changed` | The negotiated speed changes while the link stays up  | `previous` and `new` speed (for example `1000m`) | `<name> port 3 link speed changed to 100m`    |
-| `port_loop_detected` | Loop Prevention reports a loop on a port              | `previous` `ok`, `new` `loop`                 | `<name> port 3 detected a network loop`          |
-| `port_loop_cleared`  | The loop on a port is gone                            | `previous` `loop`, `new` `ok`                 | `<name> port 3 network loop cleared`             |
-| `port_eee_enabled`   | EEE is turned on for a port (from Home Assistant or on the switch) | `previous` `disabled`, `new` `enabled` | `<name> port 3 EEE was enabled`              |
-| `port_eee_disabled`  | EEE is turned off for a port                          | `previous` `enabled`, `new` `disabled`        | `<name> port 3 EEE was disabled`                 |
+| `link_up`            | The link of a port comes up                           | `previous` `down`, `new` `up`                 | `Port 3 link is up`                       |
+| `link_down`          | The link of a port goes down                          | `previous` `up`, `new` `down`                 | `Port 3 link is down`                     |
+| `port_enabled`       | A port is enabled                                     | `previous` `disabled`, `new` `enabled`        | `Port 3 was enabled`                      |
+| `port_disabled`      | A port is disabled                                    | `previous` `enabled`, `new` `disabled`        | `Port 3 was disabled`                     |
+| `port_speed_changed` | The negotiated speed changes while the link stays up  | `previous` and `new` speed (for example `1000m`) | `Port 3 link speed changed to 100m`    |
+| `port_loop_detected` | Loop Prevention reports a loop on a port              | `previous` `ok`, `new` `loop`                 | `Port 3 detected a network loop`          |
+| `port_loop_cleared`  | The loop on a port is gone                            | `previous` `loop`, `new` `ok`                 | `Port 3 network loop cleared`             |
+| `port_eee_enabled`   | EEE is turned on for a port (from Home Assistant or on the switch) | `previous` `disabled`, `new` `enabled` | `Port 3 EEE was enabled`              |
+| `port_eee_disabled`  | EEE is turned off for a port                          | `previous` `enabled`, `new` `disabled`        | `Port 3 EEE was disabled`                 |
 
 **Client events.** Fired on `event.<switch>_network_client_activity`, which exists only while *Client join and leave events* is on. The event data carries `client_mac`, `client_name` (the MAC address, because the switch knows no names) and `port` (the port the client sits on). A change must hold for two refreshes before it fires, and the first table after a start fires nothing. A client that moves to another port leaves the old port and joins the new one.
 
 | Event type      | When                                           | Activity card                               |
 | --------------- | ---------------------------------------------- | ------------------------------------------- |
-| `client_joined` | A MAC address appears in the table of a port   | `<name> <MAC> connected on port 3`          |
-| `client_left`   | A MAC address leaves the table of its port     | `<name> <MAC> disconnected from port 3`     |
+| `client_joined` | A MAC address appears in the table of a port   | `Client <MAC> connected on port 3`          |
+| `client_left`   | A MAC address leaves the table of its port     | `Client <MAC> disconnected from port 3`     |
 
 Every event carries `port`, `previous`, `new` and `timestamp` (UTC ISO 8601). Events carry no host, password or switch MAC address (client events carry the MAC address of the client). An event is detected between two refreshes, so its delay is at most one status refresh interval, and a change shorter than the interval is not seen. Port loop events need the slower System Config read, so they can arrive a few minutes late.
 

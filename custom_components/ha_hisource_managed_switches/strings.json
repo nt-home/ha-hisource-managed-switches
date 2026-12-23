@@ -176,7 +176,7 @@
       "message": "The switch refuses this setting while spanning tree is on."
     },
     "jumbo_frame_off": {
-      "message": "Turn Jumbo Frame on before choosing its size."
+      "message": "Turn jumbo frame on before choosing its size."
     }
   },
   "issues": {
