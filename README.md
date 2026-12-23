@@ -1,5 +1,5 @@
 # HiSource Managed Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-2.0.1-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-2.0.2-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connectivity and Availability sensors, System Information and System Config diagnostics, reboot and counter-reset buttons, a Network clients count with optional client join and leave events and presence trackers, and automation events.
 
@@ -329,7 +329,7 @@ The repository carries instructions for AI coding agents. [CLAUDE.md](CLAUDE.md)
 pytest
 ```
 
-The suite covers unit, integration and security tests with `pytest` and `pytest-homeassistant` (Home Assistant 2026.12.0) against a simulated switch, including the hostile switch pages in `tests/fixtures/payloads/`.
+The suite covers unit, integration and security tests with `pytest` and Home Assistant's official test plugin, `pytest-homeassistant` 2026.12.3, against a simulated switch, including the hostile switch pages in `tests/fixtures/payloads/`. The plugin is released with every Home Assistant version and installs that version; its `bluetooth` extra supplies the matching `habluetooth`. To test against another Home Assistant release, change only the `pytest-homeassistant` version in `requirements_test.txt`.
 
 Run the performance and soak checks separately:
 

@@ -33,11 +33,6 @@ if TYPE_CHECKING:
 _IDS = itertools.count(1)
 
 
-@pytest.fixture(autouse=True)
-def auto_enable_custom_integrations() -> None:
-    """Override the shared fixture: the recorder must be created before ``hass``."""
-
-
 async def _setup(
     hass: HomeAssistant, entry: MockConfigEntry, adapter: MagicMock
 ) -> HiSourceCoordinator:
@@ -75,7 +70,6 @@ async def _rows(
 
 async def test_port_and_device_events_are_listed(
     recorder_mock: Recorder,
-    enable_custom_integrations: None,
     hass: HomeAssistant,
     hass_ws_client: ClientSessionGenerator,
     mock_adapter: MagicMock,
@@ -103,7 +97,6 @@ async def test_port_and_device_events_are_listed(
 
 async def test_bus_event_carries_the_device(
     recorder_mock: Recorder,
-    enable_custom_integrations: None,
     hass: HomeAssistant,
     mock_adapter: MagicMock,
     mock_entry: MockConfigEntry,
@@ -127,7 +120,6 @@ async def test_bus_event_carries_the_device(
 
 async def test_bus_event_without_device_registry_entry(
     recorder_mock: Recorder,
-    enable_custom_integrations: None,
     hass: HomeAssistant,
     mock_adapter: MagicMock,
     mock_entry: MockConfigEntry,
@@ -225,7 +217,6 @@ def test_describe_cleans_untrusted_text() -> None:
 
 async def test_activity_names_the_user_behind_an_action(
     recorder_mock: Recorder,
-    enable_custom_integrations: None,
     hass: HomeAssistant,
     hass_ws_client: ClientSessionGenerator,
     hass_admin_user: object,
