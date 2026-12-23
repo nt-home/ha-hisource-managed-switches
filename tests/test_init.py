@@ -300,6 +300,44 @@ async def test_read_only_entities_replaced_by_controls_are_removed(
 
 
 @pytest.mark.usefixtures("mock_adapter")
+async def test_connection_sensor_is_replaced_by_connectivity(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """The old enum sensor goes; similar keys and another switch are not touched."""
+    from homeassistant.helpers import entity_registry as er
+
+    mock_entry.add_to_hass(hass)
+    registry = er.async_get(hass)
+    stale = registry.async_get_or_create(
+        "sensor", DOMAIN, f"{MAC}_connection_state", config_entry=mock_entry
+    ).entity_id
+    cloud = registry.async_get_or_create(
+        "binary_sensor", DOMAIN, f"{MAC}_cloud_connection", config_entry=mock_entry
+    ).entity_id
+    other_entry = MockConfigEntry(domain=DOMAIN, unique_id="00:00:5e:00:53:99")
+    other_entry.add_to_hass(hass)
+    other = registry.async_get_or_create(
+        "sensor",
+        DOMAIN,
+        "00:00:5e:00:53:99_connection_state",
+        config_entry=other_entry,
+    ).entity_id
+    assert await hass.config_entries.async_setup(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    assert registry.async_get(stale) is None
+    assert registry.async_get(cloud) is not None
+    assert registry.async_get(other) is not None
+    new = registry.async_get_entity_id(
+        "binary_sensor", DOMAIN, f"{MAC}_node_connectivity"
+    )
+    assert new == "binary_sensor.lab_switch_connectivity"
+    # A second load finds nothing left to remove and keeps the new entity.
+    assert await hass.config_entries.async_reload(mock_entry.entry_id)
+    await hass.async_block_till_done()
+    assert registry.async_get(new) is not None
+
+
+@pytest.mark.usefixtures("mock_adapter")
 async def test_home_assistant_stop_logs_out(
     hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock
 ) -> None:

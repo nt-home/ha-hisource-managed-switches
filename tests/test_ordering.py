@@ -2,7 +2,7 @@
 
 Home Assistant sorts the entities of each device page card by name, so the
 group word at the start of a name (Device, Feature, Network, Port) decides the
-order. The same rule is used by the ha-linksys-velop integration.
+order.
 """
 
 from __future__ import annotations
@@ -102,9 +102,9 @@ async def test_diagnostics_group_by_type_in_priority_order(
 async def test_sensors_group_by_port_then_by_topic(
     names: dict[str, list[tuple[str, str | None]]],
 ) -> None:
-    """Availability, Connection and Device events first, then per port."""
+    """Availability, Connectivity and Device events first, then per port."""
     listed = [n for n, _ in names["sensors"]]
-    assert listed[:3] == ["Availability", "Connection", "Device events"]
+    assert listed[:3] == ["Availability", "Connectivity", "Device events"]
     port_one = [n for n in listed if n.startswith("Port 1 ")]
     assert port_one == sorted(port_one, key=_natural)
     assert listed.index("Port 1 link") < listed.index("Port 1 link speed")
@@ -117,7 +117,7 @@ async def test_online_since_is_a_device_diagnostic(
     """Online since sits in the Device group of the Diagnostic card."""
     diagnostic = [n for n, _ in names["diagnostic"]]
     assert "Device online since" in diagnostic
-    assert "Connection" not in diagnostic
+    assert "Connectivity" not in diagnostic
     assert "Availability" not in diagnostic
     assert "Network MAC address" in diagnostic
     assert "Feature jumbo frame MTU" not in diagnostic  # a control now

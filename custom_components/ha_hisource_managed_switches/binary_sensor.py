@@ -1,4 +1,4 @@
-"""Port link, port configuration and System Config binary sensors."""
+"""Connectivity, port link, port configuration and System Config binary sensors."""
 
 # pylint: disable=unexpected-keyword-arg  # false positive on kw_only dataclasses
 
@@ -115,9 +115,9 @@ async def async_setup_entry(
     entry: HiSourceConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
-    """Add link sensors, port flags and System Config flags."""
+    """Add the connectivity sensor, link sensors, port flags and system flags."""
     coordinator = entry.runtime_data
-    entities: list[BinarySensorEntity] = []
+    entities: list[BinarySensorEntity] = [ConnectivitySensor(coordinator)]
     for port in coordinator.data.ports:
         entities.append(PortLinkSensor(coordinator, port.number))
         entities.extend(
@@ -126,6 +126,26 @@ async def async_setup_entry(
         )
     entities.extend(SystemFlagSensor(coordinator, d) for d in SYSTEM_FLAGS)
     async_add_entities(entities)
+
+
+class ConnectivitySensor(HiSourceEntity, BinarySensorEntity):
+    """Whether Home Assistant reaches the switch and reads its data."""
+
+    _attr_device_class = BinarySensorDeviceClass.CONNECTIVITY
+
+    def __init__(self, coordinator: HiSourceCoordinator) -> None:
+        """Create the sensor."""
+        super().__init__(coordinator, "node_connectivity")
+
+    @property
+    def available(self) -> bool:
+        """Report off, not unavailable, when the switch is unreachable."""
+        return True
+
+    @property
+    def is_on(self) -> bool:
+        """Return True when the switch is reachable."""
+        return self.coordinator.node_reachable
 
 
 class PortLinkSensor(HiSourceEntity, BinarySensorEntity):

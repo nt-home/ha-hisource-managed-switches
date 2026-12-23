@@ -65,7 +65,7 @@ def diff_snapshots(previous: Snapshot, current: Snapshot) -> list[PortEvent]:
                 )
             )
     events.extend(_diff_features(previous, current))
-    # Device level change (port 0), the same way ha-linksys-velop reports firmware.
+    # Device level change (port 0).
     old_fw, new_fw = previous.identity.firmware, current.identity.firmware
     if old_fw and new_fw and old_fw != new_fw:
         events.append(PortEvent(0, "node_firmware_updated", old_fw, new_fw))
@@ -113,7 +113,7 @@ class ClientTracker:
 
     The first table is the baseline and fires nothing, so a reboot never replays
     every client as new. A client that moves to another port leaves the old port
-    and joins the new one, like a roaming client in ha-linksys-velop.
+    and joins the new one.
     """
 
     def __init__(self) -> None:

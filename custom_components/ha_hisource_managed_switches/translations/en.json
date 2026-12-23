@@ -205,6 +205,9 @@
       }
     },
     "binary_sensor": {
+      "node_connectivity": {
+        "name": "Connectivity"
+      },
       "port_link": {
         "name": "Port {port} link"
       },
@@ -278,13 +281,6 @@
       },
       "serial": {
         "name": "Device serial number"
-      },
-      "connection_state": {
-        "name": "Connection",
-        "state": {
-          "connected": "Connected",
-          "disconnected": "Disconnected"
-        }
       },
       "port_speed_setting": {
         "name": "Port {port} speed setting",

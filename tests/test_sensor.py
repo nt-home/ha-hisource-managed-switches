@@ -72,7 +72,7 @@ async def test_disabled_by_default(
     assert hass.states.get(f"{P}1_link_duplex") is None
     for entity_id in (
         "sensor.lab_switch_device_firmware",
-        "sensor.lab_switch_connection",
+        "binary_sensor.lab_switch_connectivity",
     ):
         assert hass.states.get(entity_id) is not None
 
@@ -221,32 +221,32 @@ async def test_empty_identity_values_unknown(
         assert _get(hass, f"sensor.lab_switch_{key}").state == STATE_UNKNOWN
 
 
-async def test_connection_and_availability_are_separate(
+async def test_connectivity_and_availability_are_separate(
     hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
 ) -> None:
-    """Connection tracks the network; Availability only goes offline when silent."""
+    """Connectivity tracks the network; Availability only goes offline when silent."""
     coordinator = loaded.runtime_data
-    connection, availability = (
-        "sensor.lab_switch_connection",
+    connectivity, availability = (
+        "binary_sensor.lab_switch_connectivity",
         "sensor.lab_switch_availability",
     )
-    assert _get(hass, connection).state == "connected"
+    assert _get(hass, connectivity).state == "on"
     assert _get(hass, availability).state == "online"
     fake_port.async_fetch.side_effect = CannotConnectError
     await coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert _get(hass, connection).state == "disconnected"
+    assert _get(hass, connectivity).state == "off"
     assert _get(hass, availability).state == "online"
     assert _get(hass, f"{P}1_link_speed").state == "unavailable"
     for _ in range(3):
         await coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert _get(hass, connection).state == "disconnected"
+    assert _get(hass, connectivity).state == "off"
     assert _get(hass, availability).state == "offline"
     fake_port.async_fetch.side_effect = None
     await coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert _get(hass, connection).state == "connected"
+    assert _get(hass, connectivity).state == "on"
     assert _get(hass, availability).state == "online"
     assert _get(hass, f"{P}1_link_speed").state == "1000m"
 
@@ -260,7 +260,7 @@ async def test_refusal_keeps_switch_online(
     for _ in range(4):
         await coordinator.async_refresh()
     await hass.async_block_till_done()
-    assert _get(hass, "sensor.lab_switch_connection").state == "disconnected"
+    assert _get(hass, "binary_sensor.lab_switch_connectivity").state == "off"
     assert _get(hass, "sensor.lab_switch_availability").state == "online"
 
 

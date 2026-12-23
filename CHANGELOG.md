@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-23
+
+Minimum Home Assistant version: 2026.11.0.
+
+### Added
+
+- Added the Connectivity binary sensor (`binary_sensor.<switch>_connectivity`, device class `connectivity`): `on` while Home Assistant reads data from the switch, `off` after any failed refresh
+- Added tests for the Connectivity states, the removal of the old entity and an automation that triggers on Connectivity
+
+### Changed
+
+- **Breaking:** Replaced the Connection sensor (`sensor.<switch>_connection`) with Connectivity; the states `connected` and `disconnected` are now `on` and `off`, so update automations, scripts and dashboards that use the old entity
+- Changed the README, the product requirements and the switch interaction instructions to describe Connectivity and to describe this integration on its own
+- Changed the version to 2.0.0 in `manifest.json` and `pyproject.toml`
+
+### Removed
+
+- Removed the registry entry of the old Connection sensor when the switch loads
+
 ## [1.5.3] - 2026-12-22
 
 Minimum Home Assistant version: 2026.11.0.
@@ -19,7 +38,7 @@ Minimum Home Assistant version: 2026.11.0.
 
 ### Fixed
 
-- Fixed `reboot_node` with `wait_for_online` failing after 180 seconds although a longer `timeout` was set; it now waits for a switch that went down until its own timeout, as `ha_linksys_routers.reboot_node` does
+- Fixed `reboot_node` with `wait_for_online` failing after 180 seconds although a longer `timeout` was set; it now waits for a switch that went down until its own timeout
 - Fixed the return of the switch being noticed too late during such a wait: it is checked every 10 seconds instead of at growing intervals
 - Fixed a login rejected late in a slow boot starting a reauthentication while `reboot_node` still waits
 
@@ -139,7 +158,7 @@ Minimum Home Assistant version: 2026.11.0.
 
 ### Added
 
-- Added the administrator-only `reboot_node` action (`ha_hisource_managed_switches.reboot_node`), which mirrors `ha_linksys_velop.reboot_node`: the fields `device_id` (one or more switches), `wait_for_online` (default off) and `timeout` (30 to 1800 seconds, default 300)
+- Added the administrator-only `reboot_node` action (`ha_hisource_managed_switches.reboot_node`) with the fields `device_id` (one or more switches), `wait_for_online` (default off) and `timeout` (30 to 1800 seconds, default 300)
 - Added a wait for the reboot verdict to the coordinator, so the action finishes only once the switch is confirmed back and fails with `reboot_wait_timeout` or `reboot_not_confirmed` otherwise
 - Added the `unknown_node` error, which rejects the whole `reboot_node` call before any switch reboots when a selected device is not a loaded HiSource switch
 - Added the `mdi:restart` icon for the action and the action texts in `strings.json`, `translations/en.json` and `services.yaml`
@@ -147,7 +166,7 @@ Minimum Home Assistant version: 2026.11.0.
 
 ### Changed
 
-- Changed every user-visible Restart to Reboot, as in ha-linksys-velop: the button name, the event labels (`Switch rebooted`, `Switch reboot requested`, `Switch reboot not confirmed`), the Activity card sentences and the error message
+- Changed every user-visible Restart to Reboot: the button name, the event labels (`Switch rebooted`, `Switch reboot requested`, `Switch reboot not confirmed`), the Activity card sentences and the error message
 - Changed the Reset counters button to Purge counters, so that it still sorts before Reboot and the critical action stays last in Controls; entity IDs of existing installations do not change
 - Changed `README.md`, the product requirements and the switch interaction instructions for the Reboot name, the `reboot_node` action (PRQ-MNT-05) and the Purge counters name, and corrected the Reboot default to enabled
 - Changed the version to 1.4.0 in `manifest.json` and `pyproject.toml`
@@ -217,7 +236,7 @@ Minimum Home Assistant version: 2026.11.0.
 
 - Added the **Network clients** sensor, which counts the MAC addresses the switch has learned on its ports; it works whether the Clients options are on or off
 - Added the collapsible **Clients** section to the options flow (all off by default): Client join and leave events, Track all clients and Consider home (seconds, default 180), stored as `client_events`, `track_all_clients` and `consider_home`
-- Added the `client_joined` and `client_left` events on the new Network client activity event entity and on the `ha_hisource_managed_switches_event` bus event, with `client_mac`, `client_name` and `port`, debounced over two refreshes and silent on the first table, as in ha-linksys-velop
+- Added the `client_joined` and `client_left` events on the new Network client activity event entity and on the `ha_hisource_managed_switches_event` bus event, with `client_mac`, `client_name` and `port`, debounced over two refreshes and silent on the first table
 - Added the `device_tracker` platform with one presence tracker per client, disabled by default and merged by MAC address with trackers of other integrations
 - Added `parse_clients`, the MAC address table scan (`freshdynamicmac.cgi`, `dynamicmacentry.xml`) in the adapter with paging, polling limits and a kept last table on failure, and `ClientTracker` in the domain layer
 - Added Activity card sentences for client events and section 4.1b of `docs/instructions/switch.interaction.instructions.md`
@@ -225,7 +244,7 @@ Minimum Home Assistant version: 2026.11.0.
 
 ### Changed
 
-- Titled the hub like ha-linksys-velop: `HiSource <model> <last 4 characters of the serial>` instead of the raw switch name; entries that still carry the old automatic title are renamed once, and a title the user chose is kept
+- Titled the hub as `HiSource <model> <last 4 characters of the serial>` instead of the raw switch name; entries that still carry the old automatic title are renamed once, and a title the user chose is kept
 - Named the device after the name set on the switch, else `<model> <suffix>`
 - Enabled the Restart button by default, including entities that an earlier version registered as disabled by the integration
 - Widened the documented request budget of a refresh to 6 requests to include the MAC table scan
@@ -268,14 +287,14 @@ Minimum Home Assistant version: 2026.11.0.
 
 ### Added
 
-- Added `test_icons_match_ha_linksys_velop` and tests for the enabled Reset counters button and its migration
-- Added requirement PRQ-ENT-10 (shared icons with ha-linksys-velop) to `docs/requirements/product.requirements.instructions.md`
+- Added an icon test and tests for the enabled Reset counters button and its migration
+- Added requirement PRQ-ENT-10 (entity icons) to `docs/requirements/product.requirements.instructions.md`
 
 ### Changed
 
 - **Breaking:** Renamed the project from HiSource Smart Switches to HiSource Managed Switches: the domain is now `ha_hisource_managed_switches`, the package folder, bus event (`ha_hisource_managed_switches_event`), repository links and documentation use the new name, so existing installations must remove the old integration and add the switch again
 - Enabled the Reset counters button by default; an entity that earlier versions registered as disabled is enabled on setup, one disabled by the user stays disabled; Restart stays disabled by default
-- Aligned the icons with ha-linksys-velop for entities with the same job: Availability (`mdi:power-plug-off`, `mdi:power-plug` while online), Connection (`mdi:router-wireless`), Cloud connection (`mdi:web`), IP address (`mdi:ip-network`), Firmware (`mdi:tag-text-outline`) and Device events (`mdi:bell-ring`)
+- Changed the icons: Availability (`mdi:power-plug-off`, `mdi:power-plug` while online), Connection (`mdi:router-wireless`), Cloud connection (`mdi:web`), IP address (`mdi:ip-network`), Firmware (`mdi:tag-text-outline`) and Device events (`mdi:bell-ring`)
 - Updated `README.md`, the requirements and the interaction instructions to the new name and defaults, and bumped the version to `0.8.0` in `manifest.json`, `pyproject.toml` and the `README.md` badge
 
 ## [0.7.0] - 2026-12-03
@@ -284,14 +303,14 @@ Minimum Home Assistant version: 2026.11.0.
 
 - Added the `availability` sensor (`online` or `offline`, the physical state of the switch, offline only after three refreshes without any answer) next to the `connection_state` sensor, both on the Sensors card
 - Added the `online_since` timestamp sensor (Device online since) to the Diagnostic card with the `online_for` attribute that spells out the elapsed time in years, months, weeks, days, hours and minutes (`domain/uptime.py`)
-- Added the device events `node_online`, `node_offline`, `node_reboot_requested`, `node_firmware_updated` and `counters_reset`, and the port events `port_speed_changed`, `port_loop_detected` and `port_loop_cleared`, with Activity card sentences; the names shared with ha-linksys-velop use the same spelling
+- Added the device events `node_online`, `node_offline`, `node_reboot_requested`, `node_firmware_updated` and `counters_reset`, and the port events `port_speed_changed`, `port_loop_detected` and `port_loop_cleared`, with Activity card sentences
 - Added `tests/test_uptime.py` and tests for the new sensors, events, logbook sentences and the default-enabled entities
 - Added requirements PRQ-ENT-07, PRQ-ENT-08 and PRQ-ENT-09 to `docs/requirements/product.requirements.instructions.md`
 
 ### Changed
 
 - **Breaking:** Split Connection from Availability: the Connection sensor now reports `connected` or `disconnected` (formerly `online`, `degraded` or `offline`) and has no entity category, so it moved from Diagnostic to Sensors
-- **Breaking:** Renamed the device event `device_rebooted` to `node_rebooted`, as in ha-linksys-velop
+- **Breaking:** Renamed the device event `device_rebooted` to `node_rebooted`
 - Renamed the Reboot button to Restart and listed Reset counters before it, so the critical action is last in Controls
 - Enabled the Network MAC address and Feature jumbo frame MTU diagnostics by default; entities that earlier versions registered as disabled are enabled on setup, entities disabled by the user stay disabled
 - Moved the `SPEEDS` map to `domain/models.py` so the speed sensors and the speed event share it
@@ -431,7 +450,8 @@ Minimum Home Assistant version: 2026.11.0.
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.3...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.3...v2.0.0
 [1.5.3]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.0...v1.5.1
