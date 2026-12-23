@@ -329,7 +329,7 @@ The repository carries instructions for AI coding agents. [CLAUDE.md](CLAUDE.md)
 pytest
 ```
 
-The suite covers unit, integration and security tests with `pytest` and Home Assistant's official test plugin, `pytest-homeassistant` 2026.12.2, against a simulated switch, including the hostile switch pages in `tests/fixtures/payloads/`. The plugin is released with every Home Assistant version and installs that version; its `bluetooth` extra supplies the matching `habluetooth`. To test against another Home Assistant release, change only the `pytest-homeassistant` version in `requirements_test.txt`.
+The suite covers unit, integration and security tests with `pytest` and Home Assistant's official test plugin, `pytest-homeassistant` 2026.12.3, against a simulated switch, including the hostile switch pages in `tests/fixtures/payloads/`. The plugin is released with every Home Assistant version and installs that version; its `bluetooth` extra supplies the matching `habluetooth`. To test against another Home Assistant release, change only the `pytest-homeassistant` version in `requirements_test.txt`.
 
 Run the performance and soak checks separately:
 

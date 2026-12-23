@@ -17,8 +17,8 @@ Minimum Home Assistant version: 2026.11.0.
 
 ### Changed
 
-- Changed the test requirements to `pytest-homeassistant[bluetooth]==2026.12.2`, so the official plugin supplies `habluetooth` and the separate pin is gone
-- Changed the test tools to Ruff 0.17.8, mypy 2.5.0 and Pylint 4.2.0
+- Changed the test requirements to `pytest-homeassistant[bluetooth]==2026.12.3`, so the official plugin supplies `habluetooth` and the separate pin is gone
+- Changed the test tools to Ruff 0.17.8, mypy 2.5.0 and Pylint 4.2.1
 - Changed the README and the coding and implementation instructions to the current test stack
 - Changed the version to 2.0.2 in `manifest.json` and `pyproject.toml`
 

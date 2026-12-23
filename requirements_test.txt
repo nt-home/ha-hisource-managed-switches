@@ -1,8 +1,8 @@
 # The extra pins habluetooth to the version this Home Assistant release uses.
-pytest-homeassistant[bluetooth]==2026.12.2
+pytest-homeassistant[bluetooth]==2026.12.3
 pytest-cov==7.1.0
 ruff==0.17.8
 mypy==2.5.0
-pylint==4.2.0
+pylint==4.2.1
 pip-audit==2.10.1
 cyclonedx-bom==9.0.2
