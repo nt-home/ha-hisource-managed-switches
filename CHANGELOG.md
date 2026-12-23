@@ -7,6 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-23
+
+Minimum Home Assistant version: 2026.11.0.
+
+### Added
+
+- Added tests that check every text in `strings.json` and the Activity card sentence of every event type for sentence case
+
+### Changed
+
+- Changed the Activity card sentences for clients to start with the word Client instead of the bare MAC address (for example `Client <MAC> connected on port 3`)
+- Changed the README and the product requirements to describe the sentence case rule and the new sentences
+- Changed the version to 2.0.1 in `manifest.json` and `pyproject.toml`
+
+### Fixed
+
+- Fixed the Activity card sentences starting with a lowercase letter: for example `Answers again` instead of `answers again`; event types and event data are unchanged
+- Fixed the Activity card showing a raw code for an event without a sentence of its own (`Something new` instead of `something_new`)
+- Fixed the `online_for` attribute of Device online since to read `Less than a minute`; update templates that compare it with the old text
+- Fixed the capitalisation of jumbo frame in the error shown when its size is chosen while the feature is off
+
 ## [2.0.0] - 2026-12-23
 
 Minimum Home Assistant version: 2026.11.0.
@@ -450,7 +471,8 @@ Minimum Home Assistant version: 2026.11.0.
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.3...v2.0.0
 [1.5.3]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.1...v1.5.2

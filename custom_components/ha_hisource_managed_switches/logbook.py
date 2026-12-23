@@ -17,37 +17,37 @@ if TYPE_CHECKING:
 DEVICE_LABEL = "HiSource switch"
 MAX_TEXT = 64
 
-# Fixed sentences; the device name comes first, so each reads "<name> <message>".
+# Fixed sentences in sentence case; the Activity card shows them beside the name.
 _PORT_MESSAGES: dict[str, str] = {
-    "link_up": "port {port} link is up",
-    "link_down": "port {port} link is down",
-    "port_enabled": "port {port} was enabled",
-    "port_disabled": "port {port} was disabled",
-    "port_speed_changed": "port {port} link speed changed to {new}",
-    "port_loop_detected": "port {port} detected a network loop",
-    "port_loop_cleared": "port {port} network loop cleared",
-    "port_eee_enabled": "port {port} EEE was enabled",
-    "port_eee_disabled": "port {port} EEE was disabled",
-    "client_joined": "{client} connected on port {port}",
-    "client_left": "{client} disconnected from port {port}",
+    "link_up": "Port {port} link is up",
+    "link_down": "Port {port} link is down",
+    "port_enabled": "Port {port} was enabled",
+    "port_disabled": "Port {port} was disabled",
+    "port_speed_changed": "Port {port} link speed changed to {new}",
+    "port_loop_detected": "Port {port} detected a network loop",
+    "port_loop_cleared": "Port {port} network loop cleared",
+    "port_eee_enabled": "Port {port} EEE was enabled",
+    "port_eee_disabled": "Port {port} EEE was disabled",
+    "client_joined": "Client {client} connected on port {port}",
+    "client_left": "Client {client} disconnected from port {port}",
 }
 _DEVICE_MESSAGES: dict[str, str] = {
-    "device_unreachable": "stopped answering",
-    "device_recovered": "answers again",
-    "node_online": "came back online",
-    "node_offline": "went offline",
-    "node_rebooted": "rebooted",
-    "node_reboot_requested": "reboot requested",
-    "node_firmware_updated": "updated to firmware {new}",
-    "counters_reset": "counters were reset",
-    "authentication_failed": "sign-in failed",
-    "uplink_changed": "uplink port changed from port {previous} to port {new}",
-    "node_reboot_failed": "did not reboot (no sign of a reboot was seen)",
-    "loop_prevention_enabled": "loop prevention was enabled",
-    "loop_prevention_disabled": "loop prevention was disabled",
-    "jumbo_frame_enabled": "jumbo frame was enabled",
-    "jumbo_frame_disabled": "jumbo frame was disabled",
-    "jumbo_mtu_changed": "jumbo frame MTU changed from {previous} kB to {new} kB",
+    "device_unreachable": "Stopped answering",
+    "device_recovered": "Answers again",
+    "node_online": "Came back online",
+    "node_offline": "Went offline",
+    "node_rebooted": "Rebooted",
+    "node_reboot_requested": "Reboot requested",
+    "node_firmware_updated": "Updated to firmware {new}",
+    "counters_reset": "Counters were reset",
+    "authentication_failed": "Sign-in failed",
+    "uplink_changed": "Uplink port changed from port {previous} to port {new}",
+    "node_reboot_failed": "Did not reboot (no sign of a reboot was seen)",
+    "loop_prevention_enabled": "Loop prevention was enabled",
+    "loop_prevention_disabled": "Loop prevention was disabled",
+    "jumbo_frame_enabled": "Jumbo frame was enabled",
+    "jumbo_frame_disabled": "Jumbo frame was disabled",
+    "jumbo_mtu_changed": "Jumbo frame MTU changed from {previous} kB to {new} kB",
 }
 
 
@@ -70,7 +70,7 @@ def describe(data: Mapping[str, Any]) -> dict[str, str]:
     message = (
         template.format(port=port, new=new, client=client, previous=previous)
         if template
-        else kind
+        else kind.replace("_", " ").capitalize()
     )
     return {LOGBOOK_ENTRY_NAME: name, LOGBOOK_ENTRY_MESSAGE: message}
 

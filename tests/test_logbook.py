@@ -96,9 +96,9 @@ async def test_port_and_device_events_are_listed(
     messages = [
         f"{r['name']} {r['message']}" for r in await _rows(hass, ws_client, mock_entry)
     ]
-    assert "Lab switch port 1 link is down" in messages
-    assert "Lab switch stopped answering" in messages
-    assert "Lab switch answers again" in messages
+    assert "Lab switch Port 1 link is down" in messages
+    assert "Lab switch Stopped answering" in messages
+    assert "Lab switch Answers again" in messages
 
 
 async def test_bus_event_carries_the_device(
@@ -150,64 +150,64 @@ async def test_bus_event_without_device_registry_entry(
     [
         (
             {"type": "link_up", "port": 2, "device_name": "Lab"},
-            "Lab port 2 link is up",
+            "Lab Port 2 link is up",
         ),
-        ({"type": "port_disabled", "port": 3}, "HiSource switch port 3 was disabled"),
-        ({"type": "node_rebooted", "port": 0}, "HiSource switch rebooted"),
-        ({"type": "authentication_failed"}, "HiSource switch sign-in failed"),
-        ({"type": "node_online", "port": 0}, "HiSource switch came back online"),
-        ({"type": "node_offline", "port": 0}, "HiSource switch went offline"),
+        ({"type": "port_disabled", "port": 3}, "HiSource switch Port 3 was disabled"),
+        ({"type": "node_rebooted", "port": 0}, "HiSource switch Rebooted"),
+        ({"type": "authentication_failed"}, "HiSource switch Sign-in failed"),
+        ({"type": "node_online", "port": 0}, "HiSource switch Came back online"),
+        ({"type": "node_offline", "port": 0}, "HiSource switch Went offline"),
         (
             {"type": "node_reboot_requested", "port": 0},
-            "HiSource switch reboot requested",
+            "HiSource switch Reboot requested",
         ),
         (
             {"type": "node_firmware_updated", "port": 0, "new": "V2.0.2"},
-            "HiSource switch updated to firmware V2.0.2",
+            "HiSource switch Updated to firmware V2.0.2",
         ),
-        ({"type": "counters_reset", "port": 0}, "HiSource switch counters were reset"),
+        ({"type": "counters_reset", "port": 0}, "HiSource switch Counters were reset"),
         (
             {"type": "port_speed_changed", "port": 2, "new": "100m"},
-            "HiSource switch port 2 link speed changed to 100m",
+            "HiSource switch Port 2 link speed changed to 100m",
         ),
         (
             {"type": "port_loop_detected", "port": 2},
-            "HiSource switch port 2 detected a network loop",
+            "HiSource switch Port 2 detected a network loop",
         ),
         (
             {"type": "port_loop_cleared", "port": 2},
-            "HiSource switch port 2 network loop cleared",
+            "HiSource switch Port 2 network loop cleared",
         ),
         (
             {"type": "port_eee_enabled", "port": 3},
-            "HiSource switch port 3 EEE was enabled",
+            "HiSource switch Port 3 EEE was enabled",
         ),
         (
             {"type": "port_eee_disabled", "port": 3},
-            "HiSource switch port 3 EEE was disabled",
+            "HiSource switch Port 3 EEE was disabled",
         ),
         (
             {"type": "loop_prevention_disabled", "port": 0},
-            "HiSource switch loop prevention was disabled",
+            "HiSource switch Loop prevention was disabled",
         ),
         (
             {"type": "loop_prevention_enabled", "port": 0},
-            "HiSource switch loop prevention was enabled",
+            "HiSource switch Loop prevention was enabled",
         ),
         (
             {"type": "jumbo_frame_enabled", "port": 0},
-            "HiSource switch jumbo frame was enabled",
+            "HiSource switch Jumbo frame was enabled",
         ),
         (
             {"type": "jumbo_frame_disabled", "port": 0},
-            "HiSource switch jumbo frame was disabled",
+            "HiSource switch Jumbo frame was disabled",
         ),
         (
             {"type": "jumbo_mtu_changed", "port": 0, "previous": "9", "new": "15"},
-            "HiSource switch jumbo frame MTU changed from 9 kB to 15 kB",
+            "HiSource switch Jumbo frame MTU changed from 9 kB to 15 kB",
         ),
-        ({"type": "something_new", "port": 1}, "HiSource switch something_new"),
-        ({"type": "link_up", "port": "x"}, "HiSource switch link_up"),
+        ({"type": "something_new", "port": 1}, "HiSource switch Something new"),
+        ({"type": "link_up", "port": "x"}, "HiSource switch Link up"),
     ],
 )
 def test_describe_sentences(data: dict[str, Any], expected: str) -> None:
@@ -253,7 +253,7 @@ async def test_activity_names_the_user_behind_an_action(
     await hass.async_block_till_done()
     rows = await _rows(hass, ws_client, mock_entry)
     assert [(r["message"], r.get("context_user_id")) for r in rows] == [
-        ("port 1 was disabled", user_id),
-        ("counters were reset", user_id),
-        ("reboot requested", user_id),
+        ("Port 1 was disabled", user_id),
+        ("Counters were reset", user_id),
+        ("Reboot requested", user_id),
     ]

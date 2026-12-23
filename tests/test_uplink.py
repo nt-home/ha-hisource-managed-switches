@@ -83,9 +83,9 @@ def test_tracker_pending_value_must_be_stable() -> None:
 def test_logbook_text_for_the_uplink_change() -> None:
     """The Activity card names both ports."""
     data = {"type": "uplink_changed", "port": 0, "previous": "5", "new": "1"}
-    assert describe(data)["message"] == "uplink port changed from port 5 to port 1"
+    assert describe(data)["message"] == "Uplink port changed from port 5 to port 1"
     failed = describe({"type": "node_reboot_failed", "port": 0})
-    assert "did not reboot" in failed["message"]
+    assert "Did not reboot" in failed["message"]
 
 
 @pytest.fixture

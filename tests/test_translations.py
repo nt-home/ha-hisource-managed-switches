@@ -15,9 +15,13 @@ from homeassistant.helpers import entity_registry as er
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_hisource_managed_switches.const import (
+    CLIENT_EVENT_TYPES,
+    DEVICE_EVENT_TYPES,
     DOMAIN,
     ISSUE_CERT_VERIFICATION_DISABLED,
+    PORT_EVENT_TYPES,
 )
+from custom_components.ha_hisource_managed_switches.logbook import describe
 from custom_components.ha_hisource_managed_switches.sensor import (
     DEVICE_SENSORS,
     PORT_SENSORS,
@@ -148,3 +152,70 @@ def test_icons_are_the_documented_ones() -> None:
     assert entity["binary_sensor"]["cloud_connection"]["default"] == "mdi:web"
     assert entity["event"]["device_event"]["default"] == "mdi:bell-ring"
     assert icons["services"]["refresh_now"]["service"] == "mdi:refresh"
+
+
+# Units, proper names, and the labels of fields and pages that other texts refer to.
+_CAPITALISED_WORDS = {
+    "HiSource",
+    "Home",
+    "Assistant",
+    "System",
+    "Config",
+    "Mbit",
+    "Gbit",
+    "Use",
+    "Verify",
+    "Wait",
+}
+
+
+def _texts(node: Any) -> list[str]:
+    """Return every text of a nested translation mapping."""
+    if isinstance(node, str):
+        return [node]
+    return [text for child in node.values() for text in _texts(child)]
+
+
+def _case_errors(text: str) -> list[str]:
+    """Return the words of ``text`` that break sentence case."""
+    errors: list[str] = []
+    for sentence in re.split(r"(?<=[.!?:])\s+", text):
+        first, *rest = sentence.split()
+        if first[0].islower():
+            errors.append(first)
+        errors.extend(
+            word
+            for word in re.findall(r"[A-Za-z]+", " ".join(rest))
+            if word.istitle() and len(word) > 1 and word not in _CAPITALISED_WORDS
+        )
+    return errors
+
+
+@pytest.mark.parametrize(
+    ("text", "errors"),
+    [
+        ("Answers again", []),
+        ("answers again", ["answers"]),
+        ("Turn Jumbo Frame on", ["Jumbo", "Frame"]),
+        ("Port {port} EEE", []),
+        ("First done. second not", ["second"]),
+    ],
+)
+def test_case_check_finds_errors(text: str, errors: list[str]) -> None:
+    """The check itself tells sentence case from other casing."""
+    assert _case_errors(text) == errors
+
+
+def test_translations_use_sentence_case() -> None:
+    """Every text in strings.json is written in sentence case."""
+    assert {t: e for t in _texts(STRINGS) if (e := _case_errors(t))} == {}
+
+
+@pytest.mark.parametrize(
+    "event_type", [*PORT_EVENT_TYPES, *CLIENT_EVENT_TYPES, *DEVICE_EVENT_TYPES]
+)
+def test_activity_messages_use_sentence_case(event_type: str) -> None:
+    """Every event type reads as sentence case on the Activity card."""
+    data = {"type": event_type, "client_mac": "02:00:00:00:00:01"}
+    message = describe({**data, "port": 3, "previous": "1", "new": "2"})["message"]
+    assert _case_errors(message) == []

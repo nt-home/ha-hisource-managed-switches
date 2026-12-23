@@ -14,9 +14,9 @@ from custom_components.ha_hisource_managed_switches.domain.uptime import (
 @pytest.mark.parametrize(
     ("elapsed", "expected"),
     [
-        (timedelta(seconds=0), "less than a minute"),
-        (timedelta(seconds=59), "less than a minute"),
-        (timedelta(seconds=-30), "less than a minute"),
+        (timedelta(seconds=0), "Less than a minute"),
+        (timedelta(seconds=59), "Less than a minute"),
+        (timedelta(seconds=-30), "Less than a minute"),
         (timedelta(minutes=1), "1 minute"),
         (timedelta(hours=2, minutes=30), "2 hours, 30 minutes"),
         (timedelta(days=1), "1 day"),
