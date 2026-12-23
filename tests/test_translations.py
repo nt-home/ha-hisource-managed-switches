@@ -108,10 +108,10 @@ async def test_registered_entities_translated(
         "sensor",
         "switch",
     }
-    state = hass.states.get("sensor.lab_switch_connection")
+    state = hass.states.get("sensor.lab_switch_availability")
     assert state is not None
     for option in state.attributes["options"]:
-        assert option in STRINGS["entity"]["sensor"]["connection_state"]["state"]
+        assert option in STRINGS["entity"]["sensor"]["availability"]["state"]
 
 
 async def test_services_match_registered_actions(hass: HomeAssistant) -> None:
@@ -133,14 +133,15 @@ def test_sections_present(section: str) -> None:
     assert section in STRINGS
 
 
-def test_icons_match_ha_linksys_velop() -> None:
-    """Entities with the same job use the same icon as in ha-linksys-velop."""
+def test_icons_are_the_documented_ones() -> None:
+    """Entities use the icons that the product requirements list."""
     icons: dict[str, Any] = json.loads((ROOT / "icons.json").read_text("utf-8"))
     entity = icons["entity"]
     availability = entity["sensor"]["availability"]
     assert availability["default"] == "mdi:power-plug-off"
     assert availability["state"] == {"online": "mdi:power-plug"}
-    assert entity["sensor"]["connection_state"]["default"] == "mdi:router-wireless"
+    connectivity = entity["binary_sensor"]["node_connectivity"]
+    assert connectivity["default"] == "mdi:router-wireless"
     assert entity["sensor"]["ip_address"]["default"] == "mdi:ip-network"
     assert entity["sensor"]["firmware"]["default"] == "mdi:tag-text-outline"
     assert entity["sensor"]["online_since"]["default"] == "mdi:clock-start"

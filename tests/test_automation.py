@@ -119,6 +119,26 @@ async def test_every_event_of_one_refresh_triggers(
 
 
 @pytest.mark.usefixtures("mock_adapter")
+@pytest.mark.parametrize("state", ["off", "on"])
+async def test_connectivity_state_triggers_an_automation(
+    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock, state: str
+) -> None:
+    """Losing and regaining the switch each start a state trigger exactly once."""
+    connectivity = "binary_sensor.lab_switch_connectivity"
+    trigger = {"trigger": "state", "entity_id": connectivity, "to": state}
+    seen = await _load(hass, mock_entry, trigger, connectivity)
+    coordinator = mock_entry.runtime_data
+    fake_port.async_fetch.side_effect = CannotConnectError
+    for _ in range(4):
+        await coordinator.async_refresh()
+    fake_port.async_fetch.side_effect = None
+    for _ in range(2):
+        await coordinator.async_refresh()
+    await hass.async_block_till_done()
+    assert [e.data["state"] for e in seen] == [state]
+
+
+@pytest.mark.usefixtures("mock_adapter")
 async def test_automation_sees_the_state_a_write_reports(
     hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock
 ) -> None:

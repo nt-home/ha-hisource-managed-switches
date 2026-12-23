@@ -156,7 +156,7 @@ _ENABLED_BY_DEFAULT: tuple[tuple[str, str], ...] = (
 def _sync_title(
     hass: HomeAssistant, entry: HiSourceConfigEntry, identity: DeviceIdentity
 ) -> None:
-    """Give an entry that still has the old title the name ha-linksys-velop style.
+    """Give an entry that still has the old title the brand, model and suffix.
 
     Earlier versions titled the hub with the raw name of the switch (or its MAC
     suffix). A title the user chose is never touched.
@@ -167,7 +167,7 @@ def _sync_title(
 
 
 def _prune_client_entities(hass: HomeAssistant, entry: HiSourceConfigEntry) -> None:
-    """Remove the client entities while their option is off, like ha-linksys-velop."""
+    """Remove the client entities while their option is off."""
     registry = er.async_get(hass)
     events_on = bool(entry.options.get(OPT_CLIENT_EVENTS, False))
     track_on = bool(entry.options.get(OPT_TRACK_ALL, False))
@@ -206,24 +206,26 @@ async def async_remove_config_entry_device(
     return not _is_switch(device, entry)
 
 
-# Read-only diagnostics that became controls in the Configuration card: platform and
-# unique id key. The control keeps the key on another platform, so the old entry
-# must go, or it would stay behind as a dead entity.
-_REPLACED_BY_CONTROLS: tuple[tuple[str, str], ...] = (
+# Entities that moved to another platform: old platform and unique id key. Read-only
+# diagnostics became controls in the Configuration card, and the Connection sensor
+# became the Connectivity binary sensor. The old entry must go, or it would stay
+# behind as a dead entity.
+_REPLACED_ENTITIES: tuple[tuple[str, str], ...] = (
     ("binary_sensor", "loop_prevention"),
     ("binary_sensor", "jumbo_frame"),
     ("binary_sensor", "port_eee"),
     ("sensor", "jumbo_mtu"),
+    ("sensor", "connection_state"),
 )
 
 
 def _prune_replaced_entities(hass: HomeAssistant, entry: HiSourceConfigEntry) -> None:
-    """Remove the read-only entities that a switch or select now replaces."""
+    """Remove the entities that one on another platform now replaces."""
     registry = er.async_get(hass)
     for item in er.async_entries_for_config_entry(registry, entry.entry_id):
         if any(
             item.domain == platform and item.unique_id.endswith(f"_{key}")
-            for platform, key in _REPLACED_BY_CONTROLS
+            for platform, key in _REPLACED_ENTITIES
         ):
             registry.async_remove(item.entity_id)
 

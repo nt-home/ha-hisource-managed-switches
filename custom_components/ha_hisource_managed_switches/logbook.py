@@ -34,7 +34,6 @@ _PORT_MESSAGES: dict[str, str] = {
 _DEVICE_MESSAGES: dict[str, str] = {
     "device_unreachable": "stopped answering",
     "device_recovered": "answers again",
-    # Same wording as ha-linksys-velop for the shared event names.
     "node_online": "came back online",
     "node_offline": "went offline",
     "node_rebooted": "rebooted",

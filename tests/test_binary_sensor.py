@@ -1,4 +1,4 @@
-"""Port link binary sensors."""
+"""Connectivity and port link binary sensors."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.ha_hisource_managed_switches.domain.errors import (
     CannotConnectError,
+    InvalidAuthError,
 )
 
 from .conftest import MAC, make_snapshot
@@ -121,3 +122,31 @@ async def test_port_flag_without_its_port_has_no_value(
     )
     assert sensor.is_on is None
     assert sensor.extra_state_attributes is None
+
+
+async def test_connectivity_follows_every_refresh(
+    hass: HomeAssistant, loaded: MockConfigEntry, fake_port: MagicMock
+) -> None:
+    """On while refreshes succeed; off, never unavailable, after a failure."""
+    entity_id = "binary_sensor.lab_switch_connectivity"
+    entry = er.async_get(hass).async_get(entity_id)
+    assert entry is not None
+    assert entry.unique_id == f"{MAC}_node_connectivity"
+    assert entry.entity_category is None
+    state = hass.states.get(entity_id)
+    assert state is not None
+    assert state.state == "on"
+    assert state.attributes["device_class"] == "connectivity"
+    assert state.attributes["friendly_name"].endswith("Connectivity")
+    for error, expected in (
+        (CannotConnectError, "off"),
+        (None, "on"),
+        (InvalidAuthError, "off"),
+        (None, "on"),
+    ):
+        fake_port.async_fetch.side_effect = error
+        await loaded.runtime_data.async_refresh()
+        await hass.async_block_till_done()
+        state = hass.states.get(entity_id)
+        assert state is not None
+        assert state.state == expected

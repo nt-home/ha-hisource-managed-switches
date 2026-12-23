@@ -42,7 +42,7 @@ class DeviceIdentity:
 
     @property
     def title(self) -> str:
-        """Return the hub title, built like ha-linksys-velop: brand, model, suffix."""
+        """Return the hub title: brand, model and suffix."""
         return f"{MANUFACTURER_LABEL} {self.model} {self._suffix}"
 
     @property

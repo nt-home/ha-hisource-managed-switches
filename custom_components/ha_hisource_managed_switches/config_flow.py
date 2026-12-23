@@ -315,7 +315,7 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
         self._mac = probe.mac
         await self.async_set_unique_id(self._mac)
         self._abort_if_unique_id_configured()
-        # Built like the hub title of ha-linksys-velop: brand, model, serial suffix.
+        # The hub title: brand, model, serial suffix.
         self._title = probe.title
         # Home Assistant's own "Name and assign" dialog asks for the name and
         # the area once the entry exists, so no area step is needed here.

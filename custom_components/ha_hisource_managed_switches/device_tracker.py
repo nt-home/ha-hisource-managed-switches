@@ -133,7 +133,7 @@ class ClientTracker(CoordinatorEntity[HiSourceCoordinator], ScannerEntity):
         )
         self._attr_name = mac
         # Connect by MAC so the client merges with the same device that a router
-        # integration (for example ha-linksys-velop) may already have created.
+        # integration may already have created.
         self._attr_device_info = DeviceInfo(
             connections={(CONNECTION_NETWORK_MAC, mac)}, name=mac
         )

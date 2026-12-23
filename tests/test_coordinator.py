@@ -98,7 +98,7 @@ async def test_success_refresh(
     assert coordinator.last_update_success
     assert coordinator.data.port(1).link_up is False  # type: ignore[union-attr]
     assert coordinator.last_refresh_seconds is not None
-    assert coordinator.connection_state == "connected"
+    assert coordinator.node_reachable
     assert coordinator.availability_state == "online"
     assert coordinator.online_since is not None
     assert coordinator.consecutive_failures == 0
@@ -128,13 +128,13 @@ async def test_failure_is_unavailable_not_off(
     await coordinator.async_refresh()
     await hass.async_block_till_done()
     assert not coordinator.last_update_success
-    assert coordinator.connection_state == "disconnected"
+    assert not coordinator.node_reachable
     assert coordinator.availability_state == "online"
     assert hass.states.get("switch.lab_switch_port_1_enabled").state == "unavailable"  # type: ignore[union-attr]
     link = hass.states.get("binary_sensor.lab_switch_port_1_link")
     assert link is not None
     assert link.state == "unavailable"
-    assert hass.states.get("sensor.lab_switch_connection").state == "disconnected"  # type: ignore[union-attr]
+    assert hass.states.get("binary_sensor.lab_switch_connectivity").state == "off"  # type: ignore[union-attr]
 
 
 @pytest.mark.parametrize(
@@ -216,7 +216,7 @@ async def test_single_warning_at_three_failures(
         and "consecutive" in r.getMessage()
     ]
     assert len(warnings) == 1
-    assert coordinator.connection_state == "disconnected"
+    assert not coordinator.node_reachable
     assert coordinator.availability_state == "offline"
     assert coordinator.last_error_class == "CannotConnectError"
 

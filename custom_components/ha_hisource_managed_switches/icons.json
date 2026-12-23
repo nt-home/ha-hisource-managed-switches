@@ -15,6 +15,9 @@
       }
     },
     "binary_sensor": {
+      "node_connectivity": {
+        "default": "mdi:router-wireless"
+      },
       "port_link": {
         "default": "mdi:ethernet-cable"
       },
@@ -61,9 +64,6 @@
       },
       "port_rx_packets": {
         "default": "mdi:download"
-      },
-      "connection_state": {
-        "default": "mdi:router-wireless"
       },
       "port_speed_setting": {
         "default": "mdi:speedometer-medium"

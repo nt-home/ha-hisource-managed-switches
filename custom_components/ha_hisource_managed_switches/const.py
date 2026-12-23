@@ -62,7 +62,7 @@ MAX_BACKOFF_SECONDS = 300
 DEGRADED_AFTER_FAILURES = 3
 # A reboot counts as failed when the switch showed no sign of it in this time.
 REBOOT_CONFIRM_SECONDS = 180
-# Wait for online of the reboot_node action, as in ha-linksys-routers.
+# Wait for online of the reboot_node action.
 REBOOT_WAIT_DEFAULT_SECONDS = 300
 REBOOT_WAIT_MIN_SECONDS = 30
 REBOOT_WAIT_MAX_SECONDS = 1800
@@ -91,10 +91,8 @@ PORT_EVENT_TYPES = [
     "port_eee_enabled",
     "port_eee_disabled",
 ]
-# Client activity, with the names ha-linksys-velop uses for the same events.
+# Client activity.
 CLIENT_EVENT_TYPES = ["client_joined", "client_left"]
-# Names shared with ha-linksys-velop (node_*, authentication_failed) keep the same
-# spelling there so automations read alike across both integrations.
 DEVICE_EVENT_TYPES = [
     "device_unreachable",
     "device_recovered",
@@ -114,5 +112,4 @@ DEVICE_EVENT_TYPES = [
     "jumbo_mtu_changed",
 ]
 
-CONNECTION_STATES = ["connected", "disconnected"]
 AVAILABILITY_STATES = ["online", "offline"]

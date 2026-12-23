@@ -18,7 +18,7 @@ from homeassistant.components.sensor import (
 from homeassistant.const import EntityCategory, UnitOfDataRate, UnitOfInformation
 from homeassistant.util import dt as dt_util
 
-from .const import AVAILABILITY_STATES, CONNECTION_STATES
+from .const import AVAILABILITY_STATES
 from .domain.models import SPEEDS, PortData, Snapshot
 from .domain.uptime import format_online_for
 from .entity import HiSourceEntity
@@ -296,7 +296,6 @@ async def async_setup_entry(
     entities.extend(DeviceSensor(coordinator, d) for d in DEVICE_SENSORS)
     entities.extend(
         (
-            ConnectionStateSensor(coordinator),
             AvailabilitySensor(coordinator),
             OnlineSinceSensor(coordinator),
         )
@@ -351,27 +350,6 @@ class DeviceSensor(HiSourceEntity, SensorEntity):
     def native_value(self) -> StateType:
         """Return the value from the shared snapshot."""
         return self.entity_description.value_fn(self.coordinator.data)
-
-
-class ConnectionStateSensor(HiSourceEntity, SensorEntity):
-    """Network state: can Home Assistant reach the switch and read its data."""
-
-    _attr_device_class = SensorDeviceClass.ENUM
-    _attr_options = CONNECTION_STATES
-
-    def __init__(self, coordinator: HiSourceCoordinator) -> None:
-        """Create the sensor."""
-        super().__init__(coordinator, "connection_state")
-
-    @property
-    def available(self) -> bool:
-        """Always available so that failures remain visible."""
-        return True
-
-    @property
-    def native_value(self) -> str:
-        """Return ``connected`` or ``disconnected``."""
-        return self.coordinator.connection_state
 
 
 class AvailabilitySensor(HiSourceEntity, SensorEntity):

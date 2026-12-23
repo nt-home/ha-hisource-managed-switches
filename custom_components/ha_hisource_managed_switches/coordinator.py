@@ -138,9 +138,9 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
         return bool(self.config_entry.options.get(OPT_CLIENT_EVENTS, False))
 
     @property
-    def connection_state(self) -> str:
-        """Return the network state: ``connected`` while Home Assistant gets data."""
-        return "connected" if self.last_update_success else "disconnected"
+    def node_reachable(self) -> bool:
+        """Return True when the switch is reachable: the last refresh succeeded."""
+        return self.last_update_success
 
     @property
     def availability_state(self) -> str:
@@ -463,7 +463,7 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
             or self._unreachable != was_unreachable
         ):
             # The base class skips listener updates on repeated failures, so
-            # publish the connection and availability sensor changes.
+            # publish the connectivity and availability sensor changes.
             self.async_update_listeners()
         if self._return_awaited:
             # No back-off, or the return is noticed only after the caller gave up.
