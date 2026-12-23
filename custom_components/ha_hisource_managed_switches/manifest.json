@@ -1,6 +1,9 @@
 {
   "domain": "ha_hisource_managed_switches",
   "name": "HiSource Managed Switches",
+  "categories": [
+    "computers_network.routers_network"
+  ],
   "codeowners": [
     "@nt-home"
   ],
