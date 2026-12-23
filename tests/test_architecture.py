@@ -1,10 +1,12 @@
-"""Enforce the inward-only dependency rule between layers."""
+"""Enforce the inward-only dependency rule and the matching test stack."""
 
 from __future__ import annotations
 
 import ast
+from importlib.metadata import version
 from pathlib import Path
 
+import homeassistant
 import pytest
 
 PACKAGE = (
@@ -85,3 +87,11 @@ def test_adapter_implements_the_switch_port() -> None:
         "async_close",
     }
     assert all(callable(getattr(HiSourceAdapter, name)) for name in members)
+
+
+def test_test_stack_matches_home_assistant() -> None:
+    """The plugin and habluetooth are the versions this Home Assistant uses."""
+    constraints = Path(homeassistant.__file__).parent / "package_constraints.txt"
+    lines = constraints.read_text(encoding="utf-8").splitlines()
+    assert version("pytest-homeassistant") == version("homeassistant")
+    assert f"habluetooth=={version('habluetooth')}" in lines

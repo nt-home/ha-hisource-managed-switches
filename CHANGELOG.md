@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-23
+
+Minimum Home Assistant version: 2026.11.0.
+
+### Added
+
+- Added a test that the installed `pytest-homeassistant` and `habluetooth` are the versions the installed Home Assistant uses
+
+### Changed
+
+- Changed the test requirements to `pytest-homeassistant[bluetooth]==2026.12.2`, so the official plugin supplies `habluetooth` and the separate pin is gone
+- Changed the test tools to Ruff 0.17.8, mypy 2.5.0 and Pylint 4.2.0
+- Changed the README and the coding and implementation instructions to the current test stack
+- Changed the version to 2.0.2 in `manifest.json` and `pyproject.toml`
+
+### Removed
+
+- Removed the unused `enable_custom_integrations` wrapper from the Activity card tests; the `hass` fixture of the official plugin enables custom integrations by default
+
+### Fixed
+
+- Fixed the missing integration category in `manifest.json`
+- Fixed the tests running against `habluetooth` 9.0.0 while Home Assistant 2026.12 uses 7.2.1
+
 ## [2.0.1] - 2026-12-23
 
 Minimum Home Assistant version: 2026.11.0.
@@ -471,7 +495,8 @@ Minimum Home Assistant version: 2026.11.0.
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.2...HEAD
+[2.0.2]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.3...v2.0.0
 [1.5.3]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.2...v1.5.3
