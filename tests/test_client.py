@@ -7,6 +7,7 @@ import datetime
 import ipaddress
 import socket
 import ssl
+import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
@@ -26,6 +27,7 @@ from custom_components.ha_hisource_managed_switches.domain.errors import (
     CertificateError,
     InvalidAuthError,
     MaxSessionsError,
+    NotSentError,
     ParseError,
 )
 from custom_components.ha_hisource_managed_switches.domain.models import (
@@ -522,3 +524,69 @@ async def test_half_finished_logins_never_pile_up_sessions(
     assert len(emu.sessions) == 1
     await client.close()
     assert emu.sessions == set()
+
+
+async def test_dropped_command_is_sent_only_once(make_client: Factory) -> None:
+    """aiohttp repeats a GET after a dropped connection; a command must not be."""
+    client, emu = await make_client()
+    await client.request("/sys_portsetting.html")
+    emu.drop_paths.add("/clear_mib_counter.cgi")
+    with pytest.raises(CannotConnectError) as caught:
+        await client.request("/clear_mib_counter.cgi")
+    assert not isinstance(caught.value, NotSentError)
+    assert len(emu.calls("/clear_mib_counter.cgi")) == 1
+
+
+@pytest.mark.security
+async def test_connection_errors_never_carry_the_address(make_client: Factory) -> None:
+    """A debug traceback prints message, cause and context; none names the host."""
+    client, emu = await make_client()
+    await client.request("/sys_portsetting.html")
+    emu.drop_paths.add("/clear_mib_counter.cgi")
+    with pytest.raises(CannotConnectError) as dropped:
+        await client.request("/clear_mib_counter.cgi")
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    async with aiohttp.ClientSession() as session:
+        settings = replace(SETTINGS, host="127.0.0.1", port=port)
+        with pytest.raises(NotSentError) as refused:
+            await HiSourceClient(session, settings).request("/sys_portsetting.html")
+    for error in (dropped.value, refused.value):
+        assert "127.0.0.1" not in "".join(traceback.format_exception(error))
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("bad", ["a\x01b", "caf\u00e9"])
+async def test_unusable_cookie_fails_closed_and_the_client_closes(
+    make_client: Factory, bad: str
+) -> None:
+    """A cookie that no request header may carry is a parse error, not a crash."""
+    client, _ = await make_client()
+    response = MagicMock()
+    response.headers.getall.return_value = [f"Cookies={bad}; path=/"]
+    with pytest.raises(ParseError, match="cookie"):
+        mod._session_cookie(response)  # noqa: SLF001
+    await client.close()
+    assert client._session.closed  # noqa: SLF001
+
+
+async def test_session_is_closed_even_when_the_logout_crashes(
+    make_client: Factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Whatever the logout raises, the connection pool is released."""
+    client, _ = await make_client()
+    await client.request("/sys_portsetting.html")
+    monkeypatch.setattr(client, "_logout_locked", AsyncMock(side_effect=ValueError))
+    with pytest.raises(ValueError):  # noqa: PT011
+        await client.close()
+    assert client._session.closed  # noqa: SLF001
+
+
+async def test_failed_session_check_stops_the_request(make_client: Factory) -> None:
+    """The request that needed the login is never sent when the check raises."""
+    client, emu = await make_client()
+    client.set_session_check(MagicMock(side_effect=ParseError("mac")))
+    with pytest.raises(ParseError):
+        await client.request("/clear_mib_counter.cgi")
+    assert emu.calls("/clear_mib_counter.cgi") == []

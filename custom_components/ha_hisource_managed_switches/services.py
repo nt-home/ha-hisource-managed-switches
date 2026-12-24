@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import probatio
+from homeassistant.const import ATTR_DOMAIN, EVENT_CALL_SERVICE
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.service import async_register_admin_service
 
-from .application.audit import audit
+from .application.audit import async_audit_refusal, audit
 from .application.credentials import async_rotate_key
 from .const import (
     DOMAIN,
@@ -22,7 +24,9 @@ from .const import (
 from .domain.errors import DeviceError, RebootPendingError, SecretUnavailableError
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant, ServiceCall
+    from collections.abc import Mapping
+
+    from homeassistant.core import Event, HomeAssistant, ServiceCall
 
     from .coordinator import HiSourceConfigEntry, HiSourceCoordinator
 
@@ -55,18 +59,20 @@ async def _async_refresh_now(call: ServiceCall) -> None:
     if not entries:
         raise HomeAssistantError(translation_domain=DOMAIN, translation_key="no_device")
     for entry in entries:
+        audit("refresh", "requested", entry.entry_id, call.context.user_id)
         await entry.runtime_data.async_request_refresh()
 
 
 async def _async_rotate_key(call: ServiceCall) -> None:
+    user_id = call.context.user_id
     try:
         await async_rotate_key(call.hass)
     except SecretUnavailableError as exc:
-        audit("key_rotation", "failure")
+        audit("key_rotation", "failure", None, user_id)
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="secret_unavailable"
         ) from exc
-    audit("key_rotation", "success")
+    audit("key_rotation", "success", None, user_id)
 
 
 def _resolve_coordinators(
@@ -122,8 +128,21 @@ async def _async_reboot_node(call: ServiceCall) -> None:
             raise result
 
 
+@callback
+def _is_own_action(event_data: Mapping[str, Any]) -> bool:
+    """Return True for a call of one of this integration's actions."""
+    return bool(event_data[ATTR_DOMAIN] == DOMAIN)
+
+
 def async_register_actions(hass: HomeAssistant) -> None:
-    """Register the actions once, from ``async_setup``."""
+    """Register the actions once, from ``async_setup``, and audit refused calls."""
+
+    async def _audit_call(event: Event) -> None:
+        # Home Assistant refuses a non-administrator before the action runs, so
+        # the refusal is recorded from the event it fires for every call.
+        await async_audit_refusal(hass, event.context.user_id)
+
+    hass.bus.async_listen(EVENT_CALL_SERVICE, _audit_call, event_filter=_is_own_action)
     async_register_admin_service(hass, DOMAIN, SERVICE_REFRESH_NOW, _async_refresh_now)
     async_register_admin_service(hass, DOMAIN, SERVICE_ROTATE_KEY, _async_rotate_key)
     async_register_admin_service(

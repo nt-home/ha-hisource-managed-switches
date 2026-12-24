@@ -279,6 +279,8 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
                 snapshot = await self.client.async_fetch()
                 self._check_device(snapshot)
             except DeviceError as exc:
+                if isinstance(exc, UnsupportedDeviceError):
+                    self._wrong_device = True
                 self._defer_events()
                 # A switch that is still booting can show its login page; only a
                 # rejection outside the reboot is about the credentials.
@@ -547,21 +549,29 @@ class HiSourceCoordinator(DataUpdateCoordinator[Snapshot]):
                     confirmed = await self.client.async_set_ports_enabled(
                         ports, enabled=value
                     )
-            if confirmed is None or self.data is None:
+                    # At once: the second write may fail after the first applied.
+                    self._publish_ports(confirmed, contexts)
+            if confirmed is None:
                 return frozenset(requests)
-            ports_new = tuple(
-                replace(p, admin_enabled=confirmed[p.number - 1])
-                if p.number <= len(confirmed)
-                else p
-                for p in self.data.ports
-            )
-            snapshot = replace(self.data, ports=ports_new)
-            self._publish_snapshot(snapshot, contexts)
             return frozenset(
                 port
                 for port, enabled in requests.items()
                 if port > len(confirmed) or confirmed[port - 1] != enabled
             )
+
+    def _publish_ports(
+        self,
+        confirmed: tuple[bool, ...],
+        contexts: Mapping[int, Context | None] | None,
+    ) -> None:
+        """Publish the port states the switch confirmed after a write."""
+        ports = tuple(
+            replace(p, admin_enabled=confirmed[p.number - 1])
+            if p.number <= len(confirmed)
+            else p
+            for p in self.data.ports
+        )
+        self._publish_snapshot(replace(self.data, ports=ports), contexts)
 
     def _publish_snapshot(
         self, snapshot: Snapshot, contexts: Mapping[int, Context | None] | None = None

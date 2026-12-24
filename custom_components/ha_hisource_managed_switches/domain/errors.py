@@ -11,6 +11,10 @@ class CannotConnectError(DeviceError):
     """The switch could not be reached or answered with unusable data."""
 
 
+class NotSentError(CannotConnectError):
+    """The request never left Home Assistant, so the switch did not act on it."""
+
+
 class ParseError(CannotConnectError):
     """A switch response was malformed, oversized or too short."""
 

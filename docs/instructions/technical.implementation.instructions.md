@@ -1104,34 +1104,47 @@ def _sensitive(data: Mapping[str, Any]) -> list[str]:
     ]
 
 
+def _reencrypted(
+    hass: HomeAssistant, cipher: SecretCipher
+) -> list[tuple[ConfigEntry, dict[str, Any]]]:
+    """Return every entry with its data encrypted under the newest key.
+
+    An ignored entry holds no secrets and is left out.
+
+    Raises:
+        SecretUnavailableError: A stored value is unreadable.
+    """
+    return [
+        (
+            entry,
+            {
+                **entry.data,
+                **{
+                    key: cipher.rotate(str(entry.data.get(key, "")))
+                    for key in _sensitive(entry.data)
+                },
+            },
+        )
+        for entry in hass.config_entries.async_entries(DOMAIN, include_ignore=False)
+    ]
+
+
 async def _async_rotate_locked(hass: HomeAssistant, vault: _Vault) -> None:
     """Re-encrypt every entry under a new key; the caller holds the vault lock."""
     await _async_load(hass, vault, create=False)
-    previous = vault.keys[0]
     keys = [generate_key(), *vault.keys]
-    store = _store(hass)
-    # The new key is on disk before any entry carries ciphertext made with it.
-    await store.async_save(_record(keys))
     cipher = SecretCipher(keys)
-    # Re-encrypt every entry before changing any, so one bad token aborts all.
-    updated = {
-        entry.entry_id: {
-            **entry.data,
-            **{
-                key: cipher.rotate(str(entry.data.get(key, "")))
-                for key in _sensitive(entry.data)
-            },
-        }
-        for entry in hass.config_entries.async_entries(DOMAIN)
-    }
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        hass.config_entries.async_update_entry(entry, data=updated[entry.entry_id])
-    # The previous key stays for a day, so a crash or a restored backup never
-    # leaves ciphertext without its key.
-    kept = [keys[0], previous]
-    await store.async_save(_record(kept))
-    vault.cipher = SecretCipher(kept)
-    vault.keys = kept
+    # One unreadable value aborts here, before the store records a rotation.
+    _reencrypted(hass, cipher)
+    # The new key is on disk before any entry carries ciphertext made with it.
+    # Every older key stays until it is retired, because the platform saves
+    # entries with a delay and a crash must not leave ciphertext without its key.
+    await _store(hass).async_save(_record(keys))
+    vault.cipher = cipher
+    vault.keys = keys
+    # Again, because an entry may have changed while the store was written.
+    for entry, data in _reencrypted(hass, cipher):
+        hass.config_entries.async_update_entry(entry, data=data)
 
 
 async def async_rotate_key(hass: HomeAssistant) -> None:
@@ -1196,8 +1209,8 @@ async def async_remove_key(hass: HomeAssistant) -> None:
         await _store(hass).async_remove()
 ```
 
-3. Keep the order of `_async_rotate_locked` as shown, which writes the new key ahead of the old ones, re-encrypts every entry before it changes any entry, and then keeps only the new key and the one before it, so an interruption or a restored backup never leaves ciphertext without its key (SR-004).
-4. Keep `async_maintain_keys` as shown, which rotates a key older than 365 days under the vault lock so entries that set up together rotate once, and retires the previous key only after one day when every entry opens with the newest key alone (SR-004).
+3. Keep the order of `_async_rotate_locked` as shown, which first proves that every entry can be re-encrypted, then writes the new key ahead of all older keys and only then changes the entries, so a damaged entry leaves the store and its rotation date unchanged and an interruption or a restored backup never leaves ciphertext without its key (SR-004).
+4. Keep `async_maintain_keys` as shown, which rotates a key older than 365 days under the vault lock so entries that set up together rotate once, and retires all previous keys only after one day when every entry opens with the newest key alone (SR-004).
 5. Call `async_decrypt_connection` only where a client is built or a flow compares the stored target, because it returns the host, port and secret in plain text and a malformed pin fails closed with `SecretUnavailableError` (SR-001, SR-006).
 6. Create `tests/test_credentials.py` with tests for the round trip, tampering, the repr, untagged and invalid tokens, the connection round trip, a malformed port or pin, rotation, rotation without a key, reloading keys from the store, the yearly rotation and the retirement of the previous key after one day, starting from the sample below.
 
@@ -1358,12 +1371,11 @@ async def async_fetch_fingerprint(host: str, port: int) -> str:
     try:
         async with asyncio.timeout(FETCH_TIMEOUT_SECONDS):
             _, writer = await asyncio.open_connection(host, port, ssl=context)
-    except TimeoutError as exc:
-        raise CannotConnectError from exc
-    except socket.gaierror as exc:
-        raise HostNotFoundError from exc
-    except (OSError, ssl.SSLError) as exc:
-        raise CannotConnectError from exc
+    # "from None": each cause names the address, which must never reach a log.
+    except socket.gaierror:
+        raise HostNotFoundError from None
+    except (TimeoutError, OSError, ssl.SSLError) as exc:
+        raise CannotConnectError(type(exc).__name__) from None
     try:
         ssl_object = writer.get_extra_info("ssl_object")
         der = ssl_object.getpeercert(binary_form=True) if ssl_object else None
@@ -1433,10 +1445,11 @@ class DeviceAdapter:
             raise CertificateMismatchError from None
         except LibAuthError as exc:
             raise InvalidAuthError from exc
-        except aiohttp.ClientConnectorDNSError as exc:
-            raise HostNotFoundError from exc
+        except aiohttp.ClientConnectorDNSError:
+            # No cause here and below: it names the address of the device.
+            raise HostNotFoundError from None
         except (LibConnectionError, TimeoutError) as exc:
-            raise CannotConnectError from exc
+            raise CannotConnectError(type(exc).__name__) from None
         if not isinstance(payload, dict):
             raise CannotConnectError
         return payload
@@ -1715,8 +1728,14 @@ async def async_pin_certificate(host: str, port: int) -> str:
 from __future__ import annotations
 
 import logging
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
 
 AUDIT_LOGGER = logging.getLogger("custom_components.example_device.audit")
+# The platform logs from WARNING up by default, which would drop every record.
+AUDIT_LOGGER.setLevel(logging.INFO)
 
 
 def audit(
@@ -1730,6 +1749,19 @@ def audit(
         entry_id or "-",
         user_id or "-",
     )
+
+
+async def async_audit_refusal(
+    hass: HomeAssistant, user_id: str | None, entry_id: str | None = None
+) -> bool:
+    """Return True, and write an audit record, when the caller is no administrator."""
+    if user_id is None:
+        return False
+    user = await hass.auth.async_get_user(user_id)
+    if user is not None and user.is_admin:
+        return False
+    audit("access", "denied", entry_id, user_id)
+    return True
 ```
 
 4. Create `{PACKAGE}/application/issues.py` with the module below, which raises the insecure-transport warning only while the connection is neither verified nor pinned, and raises or clears the certificate-changed issue on request, and call it from IU-06 and IU-10 (SR-002, SEC-29).
@@ -1993,18 +2025,22 @@ async def test_certificate_mismatch_raises_and_success_clears_the_issue(
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
+from homeassistant.const import ATTR_DOMAIN, EVENT_CALL_SERVICE
+from homeassistant.core import callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.service import async_register_admin_service
 
-from .application.audit import audit
+from .application.audit import async_audit_refusal, audit
 from .application.credentials import async_rotate_key
 from .const import DOMAIN
 from .domain.errors import SecretUnavailableError
 
 if TYPE_CHECKING:
-    from homeassistant.core import HomeAssistant, ServiceCall
+    from collections.abc import Mapping
+
+    from homeassistant.core import Event, HomeAssistant, ServiceCall
 
     from .coordinator import ExampleConfigEntry
 
@@ -2019,22 +2055,37 @@ async def _async_refresh_now(call: ServiceCall) -> None:
     if not entries:
         raise HomeAssistantError(translation_domain=DOMAIN, translation_key="no_device")
     for entry in entries:
+        audit("refresh", "requested", entry.entry_id, call.context.user_id)
         await entry.runtime_data.async_request_refresh()
 
 
 async def _async_rotate_key(call: ServiceCall) -> None:
+    user_id = call.context.user_id
     try:
         await async_rotate_key(call.hass)
     except SecretUnavailableError as exc:
-        audit("key_rotation", "failure")
+        audit("key_rotation", "failure", None, user_id)
         raise HomeAssistantError(
             translation_domain=DOMAIN, translation_key="secret_unavailable"
         ) from exc
-    audit("key_rotation", "success")
+    audit("key_rotation", "success", None, user_id)
+
+
+@callback
+def _is_own_action(event_data: Mapping[str, Any]) -> bool:
+    """Return True for a call of one of this integration's actions."""
+    return bool(event_data[ATTR_DOMAIN] == DOMAIN)
 
 
 def async_register_actions(hass: HomeAssistant) -> None:
-    """Register the actions; both are restricted to administrators."""
+    """Register the administrator-only actions and audit refused calls."""
+
+    async def _audit_call(event: Event) -> None:
+        # The platform refuses a non-administrator before the action runs, so the
+        # refusal is recorded from the event it fires for every call.
+        await async_audit_refusal(hass, event.context.user_id)
+
+    hass.bus.async_listen(EVENT_CALL_SERVICE, _audit_call, event_filter=_is_own_action)
     async_register_admin_service(hass, DOMAIN, SERVICE_REFRESH_NOW, _async_refresh_now)
     async_register_admin_service(hass, DOMAIN, SERVICE_ROTATE_KEY, _async_rotate_key)
 ```
@@ -3372,7 +3423,7 @@ Errors are classified once at the infrastructure boundary and translated once in
 
 - Catch only the exceptions you expect, keep `try` blocks small and use the broadest handler only in the last step of a config flow (CI-012).
 - Translate library exceptions to domain errors in the adapter and domain errors to platform exceptions in the coordinator and setup module, and never let a library exception reach an entity.
-- Chain every translated exception with `from exc` so the cause remains in the log, except a fingerprint mismatch, which is raised with `from None` because the library error carries both fingerprints.
+- Chain every translated exception with `from exc` so the cause remains in the log, except a fingerprint mismatch and a connection failure, which are raised with `from None` because the library error carries both fingerprints or the address; keep only the class name of the cause as the message.
 - Name the cause of a connection failure without the address, with distinct keys for a name that does not resolve, an unreachable device and a changed certificate, so the user knows which side to fix.
 - Treat HTTP 502, 503 and 504 answers from a device as reachability failures and not as malformed data, which the library or the adapter must raise as its connection error.
 - Let a library that repeats a call on its own repeat a read once and never a write, and allow one request at a time to a device.
@@ -3460,7 +3511,7 @@ This section turns the security requirements SR-001 to SR-026, the threats T1 to
 | SEC-01     | SR-001, SR-020, T5, ASVS V13.3 secret management      | Store the host, the port and the secret only as tagged authenticated ciphertext and the keys in a separate private store (IU-03, IU-09)                                                                                                                             | `test_user_flow_stores_encrypted_secret` passes and the DS-1 script prints `ok 1 3`                                                      |
 | SEC-02     | SR-002, T7, RFC 9846, ASVS V12                        | Keep `verify_ssl` default True, pass it and any pin to the library as one `ssl` value, require TLS 1.3 in the library where the device supports it, and raise the repair issue while the connection is neither verified nor pinned (IU-04, IU-05)                   | `test_transport_issue_only_while_unverified_and_unpinned` passes and the exception register lists every device that cannot meet the rule |
 | SEC-03     | SR-003                                                | Connect directly to the configured device and add no relay, proxy or forwarding option (IU-04)                                                                                                                                                                      | Review confirms no proxy setting exists and the egress check of SEC-13 passes                                                            |
-| SEC-04     | SR-004, NIST SP 800-57 Part 1 Revision 5              | Generate keys with the library's secure generator, rotate yearly or on suspicion, keep the previous key for one day, include the key store in the platform backup and delete it with the last entry (IU-03, IU-07)                                                  | Rotation, retirement and removal tests pass                                                                                              |
+| SEC-04     | SR-004, NIST SP 800-57 Part 1 Revision 5              | Generate keys with the library's secure generator, rotate yearly or on suspicion, keep every previous key for at least one day, include the key store in the platform backup and delete it with the last entry (IU-03, IU-07)                                                  | Rotation, retirement and removal tests pass                                                                                              |
 | SEC-05     | SR-005                                                | Decrypt the connection settings only in `async_setup_entry` and the config flow steps that reuse the stored target (IU-09, IU-10)                                                                                                                                   | The grep for `async_decrypt_connection(` prints no call site outside `__init__.py` and `config_flow.py`                                  |
 | SEC-06     | SR-006, SR-009                                        | Delete the local settings reference immediately after building the client and record exception EXC-01 for the limits of memory wiping in Python (IU-10)                                                                                                             | Review confirms `del settings` follows the client creation and EXC-01 exists                                                             |
 | SEC-07     | SR-007                                                | Keep the secret, host, port and pin out of diagnostics, exception text and repair placeholders (IU-08)                                                                                                                                                              | `test_diagnostics_redact_identifying_data` and `test_downloaded_diagnostics_never_contain_the_secret` pass                               |
@@ -3866,7 +3917,7 @@ jobs:
     python3 -c "import json;print('\n'.join(json.load(open('custom_components/example_device/manifest.json'))['requirements']))" > dist/runtime-requirements.txt
     python3 -m venv .sbom-venv
     .sbom-venv/bin/pip install -r dist/runtime-requirements.txt
-    pip install cyclonedx-bom==9.0.2
+    pip install --require-hashes -r .github/requirements-sbom.txt
     cyclonedx-py environment .sbom-venv/bin/python --sv 1.7 --of JSON --output-reproducible -o dist/sbom.cdx.json
 - name: Extract the release notes
   run: |

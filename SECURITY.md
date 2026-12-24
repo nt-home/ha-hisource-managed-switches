@@ -31,6 +31,20 @@ The integration encrypts stored connection details, but the key store lives on t
 host, so the vault protects data at rest (backups, exports) and not against an attacker
 who controls the Home Assistant host.
 
+## How the integration protects the connection
+
+- Every new session is checked against the MAC address of the configured switch. If
+  another switch answers, no command is sent to it. The login itself comes first, so on
+  plain HTTP a device that takes over the address can still read the password.
+- Reconfigure asks for the password again when the address or SSL setting changes, when
+  certificate verification is turned off, and when a pin is removed or replaced.
+- Commands are sent once. A dropped connection never repeats a reboot or a change.
+- Names and other text from the switch are cleaned of control characters and markup.
+- Audit lines are written at Home Assistant's default log level and name the user,
+  including calls that were refused. They never hold a password, address or MAC address.
+- A key rotation changes nothing if any stored login is unreadable. Older keys stay for
+  at least one day and are removed once every entry opens with the newest key.
+
 ## Exceptions
 
 | Identifier | Control                 | Reason                                                                   | Compensating control                                                                                             | Owner    | Expiry date |

@@ -183,10 +183,22 @@ def _port_value(raw: Any) -> int | None:
     """Return the typed port, or None when the box was left empty."""
     if raw is None or raw == "":
         return None
-    port = int(raw)
-    if port != raw:
-        raise InvalidInputError("port")
-    return port
+    return _whole_number(raw, "port")
+
+
+def _whole_number(raw: Any, field: str) -> int:
+    """Return a whole number; the number box lets fractions and NaN through.
+
+    Raises:
+        InvalidInputError: The value is not a whole number.
+    """
+    try:
+        number = int(raw)
+    except (ValueError, OverflowError) as exc:
+        raise InvalidInputError(field) from exc
+    if number != raw:
+        raise InvalidInputError(field)
+    return number
 
 
 def _settings_from_input(
@@ -249,6 +261,15 @@ def _target_changed(settings: ConnectionSettings, current: ConnectionSettings) -
         settings.host.lower() != current.host.lower()
         or settings.port != current.port
         or settings.ssl != current.ssl
+    )
+
+
+def _trust_weakened(settings: ConnectionSettings, current: ConnectionSettings) -> bool:
+    """Return True when a check that protected the password is dropped or replaced."""
+    if not settings.ssl or settings.verify_ssl:
+        return False
+    return current.verify_ssl or (
+        current.fingerprint is not None and settings.fingerprint != current.fingerprint
     )
 
 
@@ -347,12 +368,15 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
                 )
             except SecretUnavailableError:
                 # The key store is gone: no password can fix that.
+                audit("reauthentication", "failure", entry.entry_id)
                 return self.async_abort(reason="secret_unavailable")
             except DeviceError as exc:
+                audit("reauthentication", "failure", entry.entry_id)
                 errors["base"] = _error_key(exc)
             else:
-                await self.async_set_unique_id(identity.mac)
-                self._abort_if_unique_id_mismatch()
+                await self._async_require_same_switch(
+                    "reauthentication", entry, identity
+                )
                 audit("reauthentication", "success", entry.entry_id)
                 fresh = await async_encrypt_settings(
                     self.hass, replace(current, password=user_input[CONF_PASSWORD])
@@ -364,6 +388,15 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
             step_id="reauth_confirm", data_schema=REAUTH_SCHEMA, errors=errors
         )
 
+    async def _async_require_same_switch(
+        self, event: str, entry: ConfigEntry, identity: DeviceIdentity
+    ) -> None:
+        """Abort the flow, with an audit record, when another switch answered."""
+        await self.async_set_unique_id(identity.mac)
+        if identity.mac != entry.unique_id:
+            audit(event, "failure", entry.entry_id)
+        self._abort_if_unique_id_mismatch()
+
     async def _async_probe_reconfigure(
         self, user_input: Mapping[str, Any], current: ConnectionSettings
     ) -> tuple[ConnectionSettings, DeviceIdentity] | str:
@@ -371,7 +404,9 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
 
         The stored password is only reused for the same address: a changed host,
         port or SSL setting needs the password typed again, so the stored secret
-        is never sent to a new address unprompted.
+        is never sent to a new address unprompted. The same holds for dropping the
+        certificate check and for pinning another certificate than the pinned one:
+        whoever answers with it may be an impostor.
         """
         typed = user_input.get(CONF_PASSWORD) or ""
         try:
@@ -384,6 +419,8 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
             settings = await _async_with_pin(
                 settings, pin=bool(user_input[CONF_PIN_CERTIFICATE])
             )
+            if not typed and _trust_weakened(settings, current):
+                return "password_required"
             identity = await async_probe_device(self.hass, settings)
         except DeviceError as exc:
             return _error_key(exc)
@@ -409,12 +446,14 @@ class HiSourceConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             probe = await self._async_probe_reconfigure(user_input, current)
             if isinstance(probe, str):
+                audit("reconfiguration", "failure", entry.entry_id)
                 errors["base"] = probe
                 suggested.update(_without_password(user_input) or {})
             else:
                 settings, identity = probe
-                await self.async_set_unique_id(identity.mac)
-                self._abort_if_unique_id_mismatch()
+                await self._async_require_same_switch(
+                    "reconfiguration", entry, identity
+                )
                 audit("reconfiguration", "success", entry.entry_id)
                 _audit_certificate_bypass(settings, entry.entry_id)
                 host = validate_host(settings.host)
@@ -447,11 +486,19 @@ class HiSourceOptionsFlow(OptionsFlowWithReload):
         """Show and store the options."""
         entry: HiSourceConfigEntry = self.config_entry
         device = self._device()
+        errors: dict[str, str] = {}
         if user_input is not None:
-            if device is not None:
-                self._apply_area(device, user_input[SECTION_DEVICE].get(CONF_AREA_ID))
-            audit("options", "success", entry.entry_id)
-            return self.async_create_entry(data=_flatten_options(user_input))
+            try:
+                data = _flatten_options(user_input)
+            except InvalidInputError:
+                errors["base"] = "invalid_input"
+            else:
+                if device is not None:
+                    self._apply_area(
+                        device, user_input[SECTION_DEVICE].get(CONF_AREA_ID)
+                    )
+                audit("options", "success", entry.entry_id)
+                return self.async_create_entry(data=data)
         count = 8
         runtime = getattr(entry, "runtime_data", None)
         if runtime is not None and runtime.data is not None:
@@ -521,7 +568,9 @@ class HiSourceOptionsFlow(OptionsFlowWithReload):
                 ),
             }
         )
-        return self.async_show_form(step_id="init", data_schema=probatio.Schema(schema))
+        return self.async_show_form(
+            step_id="init", data_schema=probatio.Schema(schema), errors=errors
+        )
 
     def _apply_area(self, device: dr.DeviceEntry, area_id: str | None) -> None:
         """Move the device when the chosen area differs from its current one."""
@@ -532,16 +581,20 @@ class HiSourceOptionsFlow(OptionsFlowWithReload):
 
 
 def _flatten_options(user_input: Mapping[str, Any]) -> dict[str, Any]:
-    """Store the sectioned form as the flat options the coordinator reads."""
+    """Store the sectioned form as the flat options the coordinator reads.
+
+    Raises:
+        InvalidInputError: A number is not a whole number.
+    """
     refresh = user_input[SECTION_REFRESH]
     clients = user_input[SECTION_CLIENTS]
     return {
-        OPT_SCAN_INTERVAL: int(refresh[OPT_SCAN_INTERVAL]),
-        OPT_SLOW_INTERVAL: int(refresh[OPT_SLOW_INTERVAL]),
+        OPT_SCAN_INTERVAL: _whole_number(refresh[OPT_SCAN_INTERVAL], OPT_SCAN_INTERVAL),
+        OPT_SLOW_INTERVAL: _whole_number(refresh[OPT_SLOW_INTERVAL], OPT_SLOW_INTERVAL),
         OPT_PROTECTED_PORTS: list(
             user_input[SECTION_PORTS].get(OPT_PROTECTED_PORTS, [])
         ),
         OPT_CLIENT_EVENTS: bool(clients[OPT_CLIENT_EVENTS]),
         OPT_TRACK_ALL: bool(clients[OPT_TRACK_ALL]),
-        OPT_CONSIDER_HOME: int(clients[OPT_CONSIDER_HOME]),
+        OPT_CONSIDER_HOME: _whole_number(clients[OPT_CONSIDER_HOME], OPT_CONSIDER_HOME),
     }

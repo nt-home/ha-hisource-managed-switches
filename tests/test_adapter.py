@@ -6,6 +6,7 @@ import time
 from collections.abc import AsyncIterator, Collection
 from dataclasses import replace
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
 
 import aiohttp
 import pytest
@@ -14,7 +15,9 @@ from aiohttp.test_utils import TestServer
 from custom_components.ha_hisource_managed_switches.domain.errors import (
     FeatureConflictError,
     InvalidInputError,
+    NotSentError,
     ParseError,
+    UnsupportedDeviceError,
 )
 from custom_components.ha_hisource_managed_switches.infrastructure import adapter as mod
 from custom_components.ha_hisource_managed_switches.infrastructure.adapter import (
@@ -282,8 +285,6 @@ async def test_reboot_proves_the_session_before_sending(rig: Rig) -> None:
 
 async def test_reboot_dropped_connection_counts_as_taken() -> None:
     """The switch may cut the connection while it goes down."""
-    from unittest.mock import AsyncMock, MagicMock
-
     from custom_components.ha_hisource_managed_switches.domain.errors import (
         CannotConnectError,
     )
@@ -297,8 +298,6 @@ async def test_reboot_dropped_connection_counts_as_taken() -> None:
 
 async def test_reboot_fails_when_the_switch_is_not_reachable_beforehand() -> None:
     """If the proof read fails, no reboot is sent and the error reaches the user."""
-    from unittest.mock import AsyncMock, MagicMock
-
     from custom_components.ha_hisource_managed_switches.domain.errors import (
         CannotConnectError,
     )
@@ -453,3 +452,46 @@ async def test_confirmed_writes_feed_the_next_snapshot(rig: Rig) -> None:
     assert (snapshot.system.jumbo_enabled, snapshot.system.jumbo_mtu_kb) == (True, 4)
     assert snapshot.ports[4].eee_enabled is False
     assert "/cfg_JumboFrame.html" not in emu.paths()
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("action", ["reboot", "clear", "port", "fetch"])
+async def test_another_switch_after_a_new_login_gets_no_command(
+    rig: Rig, action: str
+) -> None:
+    """A lost session logs in again; a switch with another MAC is refused there."""
+    adapter, emu = rig
+    await adapter.async_fetch()
+    emu.expire_sessions()
+    emu.mac = "11-22-33-44-55-66"
+    emu.requests.clear()
+    calls = {
+        "reboot": adapter.async_reboot,
+        "clear": lambda: adapter.async_clear_counters([1]),
+        "port": lambda: adapter.async_set_ports_enabled([1], enabled=False),
+        "fetch": adapter.async_fetch,
+    }
+    for _ in range(2):
+        with pytest.raises(UnsupportedDeviceError):
+            await calls[action]()
+    changed = {"/reboot.cgi", "/clear_mib_counter.cgi", "/port_setting.cgi"}
+    assert not changed & set(emu.paths())
+    emu.mac = "AA-BB-CC-DD-EE-FF"
+    assert (await adapter.async_fetch()).identity.mac == "aa:bb:cc:dd:ee:ff"
+
+
+async def test_dropped_reboot_is_sent_once(rig: Rig) -> None:
+    """The connection drops with the reboot: taken, and never sent again."""
+    adapter, emu = rig
+    await adapter.async_fetch()
+    emu.drop_paths.add("/reboot.cgi")
+    await adapter.async_reboot()
+    assert len(emu.calls("/reboot.cgi")) == 1
+
+
+async def test_reboot_that_never_left_is_reported() -> None:
+    """No connection for the command itself means no reboot."""
+    client = MagicMock()
+    client.request = AsyncMock(side_effect=[None, NotSentError()])
+    with pytest.raises(NotSentError):
+        await HiSourceAdapter(client).async_reboot()

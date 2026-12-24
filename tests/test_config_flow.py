@@ -258,8 +258,9 @@ def test_port_value_helper() -> None:
     assert _port_value("") is None
     assert _port_value(None) is None
     assert _port_value(8080.0) == 8080
-    with pytest.raises(InvalidInputError):
-        _port_value(80.5)
+    for bad in (80.5, float("nan"), float("inf")):
+        with pytest.raises(InvalidInputError):
+            _port_value(bad)
 
 
 @pytest.mark.usefixtures("mock_adapter", "mock_setup_entry")
@@ -309,6 +310,7 @@ async def test_reauth_errors(
     fake_port: MagicMock,
     exc: Exception,
     key: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     mock_entry.add_to_hass(hass)
     fake_port.async_get_identity.side_effect = exc
@@ -317,6 +319,8 @@ async def test_reauth_errors(
         result["flow_id"], {"password": "new-pass"}
     )
     assert result["errors"] == {"base": key}
+    entry = mock_entry.entry_id
+    assert f"event=reauthentication outcome=failure entry={entry}" in caplog.text
 
 
 @pytest.mark.usefixtures("mock_adapter")
@@ -382,7 +386,10 @@ async def test_reconfigure_error_then_success(
 
 @pytest.mark.usefixtures("mock_adapter")
 async def test_reconfigure_different_mac(
-    hass: HomeAssistant, mock_entry: MockConfigEntry, fake_port: MagicMock
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    fake_port: MagicMock,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     mock_entry.add_to_hass(hass)
     fake_port.async_get_identity.return_value = replace(
@@ -392,6 +399,8 @@ async def test_reconfigure_different_mac(
     result = await hass.config_entries.flow.async_configure(result["flow_id"], RECONF)
     assert result["type"] is FlowResultType.ABORT
     assert result["reason"] == "unique_id_mismatch"
+    entry = mock_entry.entry_id
+    assert f"event=reconfiguration outcome=failure entry={entry}" in caplog.text
 
 
 @pytest.mark.usefixtures("mock_adapter")
@@ -867,3 +876,23 @@ async def test_options_keep_a_high_protected_port_while_not_loaded(
     )
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert mock_entry.options["protected_ports"] == ["12"]
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_options_with_a_fraction_show_an_error(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """The number box lets fractions through; they are refused, not rounded."""
+    mock_entry.add_to_hass(hass)
+    result = await hass.config_entries.options.async_init(mock_entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "refresh": {"scan_interval": 30.5, "slow_interval": 10},
+            "ports": {"protected_ports": []},
+            "clients": {},
+        },
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"base": "invalid_input"}
+    assert not mock_entry.options

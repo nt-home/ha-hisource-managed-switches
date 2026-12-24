@@ -309,7 +309,7 @@ def test_trailing_comma_inside_a_string_is_kept() -> None:
         'var data_info = {sysnameStr:["a,]"],macStr:["AA:BB:CC:DD:EE:FF"],'
         'snStr:[""],ipStr:[""],firmwareStr:["f"],hardwareStr:[""],};'
     )
-    assert parser.parse_system_info(body).name == "a,]"
+    assert parser.parse_system_info(body).name == "a,)"
 
 
 @pytest.mark.parametrize(
@@ -357,3 +357,41 @@ def test_static_clients_uses_the_first_assignment() -> None:
         f"<script>staticinfo_ds={{sys_mac:'x',mac_info:{second}}};</script>"
     )
     assert parser.parse_static_clients(body, 5)[0].port == 2
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("unit", ['\\"', "\\'", '"\\', "{a", "0x"])
+def test_hostile_bodies_scan_in_linear_time(unit: str) -> None:
+    """Runs of escaped quotes used to be rescanned to the end of the body."""
+    filler = unit * ((parser.MAX_BODY_BYTES - 100) // len(unit))
+    started = time.perf_counter()
+    with pytest.raises(ParseError):
+        parser.parse_inline_object("var a = {x:" + filler + "};", "a")
+    assert time.perf_counter() - started < STATIC_SCAN_MAX_SECONDS
+
+
+@pytest.mark.security
+@pytest.mark.parametrize(
+    ("raw", "shown"),
+    [
+        ("<img src=x onerror=y>", "\u2039img src=x onerror=y\u203a"),
+        ("[a](http://example.invalid)", "(a)(http://example.invalid)"),
+        ("a`b", "a\u2019b"),
+        ("a\\ud800b", "ab"),
+        ("a\\u202eb\\u0007", "ab"),
+        ("  Tầng 2  ", "Tầng 2"),
+    ],
+)
+def test_device_text_is_cleaned(raw: str, shown: str) -> None:
+    """Names carry no markup, control characters or unpaired surrogates."""
+    name = parser.parse_system_info(_info(sysnameStr=f"'{raw}'")).name
+    assert name == shown
+    name.encode()
+
+
+@pytest.mark.security
+@pytest.mark.parametrize("body", ["9" * 5000 + ";1;", "5;" + "9" * 5000 + ";"])
+def test_client_table_numbers_are_bounded(body: str) -> None:
+    """int() refuses very long numbers with an error the coordinator cannot map."""
+    with pytest.raises(ParseError):
+        parser.parse_clients(body, 5, "aa:bb:cc:dd:ee:ff")

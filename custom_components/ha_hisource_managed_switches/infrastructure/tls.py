@@ -54,7 +54,8 @@ async def async_fetch_fingerprint(host: str, port: int) -> str:
                 host, port, ssl=_FETCH_CONTEXT
             )
     except (TimeoutError, OSError, ssl.SSLError) as exc:
-        raise CannotConnectError from exc
+        # "from None": the cause names the address, which must never reach a log.
+        raise CannotConnectError(type(exc).__name__) from None
     try:
         ssl_object = writer.get_extra_info("ssl_object")
         der = ssl_object.getpeercert(binary_form=True) if ssl_object else None

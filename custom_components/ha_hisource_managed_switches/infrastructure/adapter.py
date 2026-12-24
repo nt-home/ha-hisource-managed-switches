@@ -12,7 +12,9 @@ from ..domain.errors import (
     CannotConnectError,
     FeatureConflictError,
     InvalidInputError,
+    NotSentError,
     ParseError,
+    UnsupportedDeviceError,
 )
 from ..domain.models import (
     DEFAULT_JUMBO_MTU_KB,
@@ -127,16 +129,31 @@ class HiSourceAdapter:
         # Last Jumbo Frame size seen enabled; used when the feature is turned on
         # again without a size (the switch forgets the size while it is off).
         self._last_jumbo_kb: int | None = None
+        client.set_session_check(self._accept_session)
+
+    def _accept_session(self, page: str) -> None:
+        """Take the identity of a new session; refuse another switch."""
+        self._store_identity(parse_system_info(page))
+
+    def _store_identity(self, identity: DeviceIdentity) -> None:
+        """Keep a fresh identity; the first one binds the adapter to its switch.
+
+        Raises:
+            UnsupportedDeviceError: Another switch answers at the address.
+        """
+        if self._identity is not None and identity.mac != self._identity.mac:
+            raise UnsupportedDeviceError("wrong device")
+        self._identity = identity
+        self._identity_at = time.monotonic()
 
     async def async_get_identity(self) -> DeviceIdentity:
         """Return the identity, fetching it when missing or older than 10 minutes."""
-        now = time.monotonic()
-        if self._identity is None or now - self._identity_at > self._slow_seconds:
-            self._identity = parse_system_info(
-                await self._client.request(PATH_SYSTEM_INFO)
-            )
-            self._identity_at = now
-        return self._identity
+        identity = self._identity
+        age = time.monotonic() - self._identity_at
+        if identity is None or age > self._slow_seconds:
+            identity = parse_system_info(await self._client.request(PATH_SYSTEM_INFO))
+            self._store_identity(identity)
+        return identity
 
     async def async_fetch(self) -> Snapshot:
         """Fetch configuration, status and counters sequentially."""
@@ -370,10 +387,15 @@ class HiSourceAdapter:
         A read first proves the session is alive, so an answer that is a login
         page or a dropped connection after the request means the switch took the
         command and went down, never that it was refused.
+
+        Raises:
+            NotSentError: The command never reached the switch.
         """
         await self._client.request(PATH_PORT_SETTINGS)
         try:
             await self._client.request(PATH_REBOOT, {"reboot_op": "reboot"}, once=True)
+        except NotSentError:
+            raise
         except CannotConnectError:
             _LOGGER.debug("The switch dropped the connection after the reboot")
         finally:

@@ -103,6 +103,9 @@ class SwitchEmulator:
     # Fault injection.
     delay: float = 0.0
     login_max: bool = False
+    mac: str = "AA-BB-CC-DD-EE-FF"
+    # Paths that act on the request and then drop the connection without an answer.
+    drop_paths: set[str] = field(default_factory=set)
     stub_paths: set[str] = field(default_factory=set)
     cookie_suffix: str = ""
     chunked_paths: set[str] = field(default_factory=set)
@@ -141,7 +144,7 @@ class SwitchEmulator:
         """Return the System Info page."""
         return (
             "<html><script>\n"
-            "var data_info = {sysnameStr:'Lab switch',macStr:'AA-BB-CC-DD-EE-FF',"
+            f"var data_info = {{sysnameStr:'Lab switch',macStr:'{self.mac}',"
             "snStr:'SN0001',ipStr:'192.0.2.21',netmaskStr:'255.255.255.0',"
             "gatewayStr:'192.0.2.1',dnsStr:'192.0.2.1',"
             "firmwareStr:'V2.0.1_20250416',hardwareStr:'AN8855'};\n"
@@ -281,6 +284,9 @@ class SwitchEmulator:
             ):
                 recorded.stubbed = True
                 return web.Response(text=STUB_BODY)
+            if path in self.drop_paths:
+                assert request.transport is not None  # noqa: S101
+                request.transport.abort()
             if path in self.redirect_paths:
                 raise web.HTTPFound(self.redirect_target)
             if path in self.chunked_paths:

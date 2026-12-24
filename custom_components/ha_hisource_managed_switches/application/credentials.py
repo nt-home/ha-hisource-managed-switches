@@ -23,16 +23,18 @@ from ..domain.errors import SecretUnavailableError
 from ..domain.models import ConnectionSettings
 from ..infrastructure.cipher import SecretCipher, generate_key
 from ..infrastructure.tls import is_fingerprint
+from .audit import audit
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
 
 STORAGE_KEY = f"{DOMAIN}.key"
 STORAGE_VERSION = 1
 ROTATION_MAX_AGE = timedelta(days=365)
-# The previous key stays in the store after a rotation until the re-encrypted
+# Previous keys stay in the store after a rotation until the re-encrypted
 # entries have certainly reached the disk (Home Assistant saves them with a delay).
 KEY_RETIRE_AFTER = timedelta(days=1)
 
@@ -53,6 +55,11 @@ def _vault(hass: HomeAssistant) -> _Vault:
 
 def _store(hass: HomeAssistant) -> Store[dict[str, Any]]:
     return Store(hass, STORAGE_VERSION, STORAGE_KEY, private=True)
+
+
+def _entries(hass: HomeAssistant) -> list[ConfigEntry]:
+    """Return the entries that hold secrets; an ignored entry has none."""
+    return hass.config_entries.async_entries(DOMAIN, include_ignore=False)
 
 
 def _valid_keys(data: object) -> list[str]:
@@ -148,36 +155,53 @@ async def async_decrypt_settings(
     )
 
 
+def _reencrypted(
+    hass: HomeAssistant, cipher: SecretCipher
+) -> list[tuple[ConfigEntry, dict[str, Any]]]:
+    """Return every entry with its data encrypted under the newest key.
+
+    Raises:
+        SecretUnavailableError: A stored value is unreadable.
+    """
+    return [
+        (
+            entry,
+            {
+                **entry.data,
+                **{
+                    key: cipher.rotate(str(entry.data.get(key, "")))
+                    for key in SENSITIVE_KEYS
+                },
+            },
+        )
+        for entry in _entries(hass)
+    ]
+
+
 async def _async_rotate_locked(hass: HomeAssistant, vault: _Vault) -> None:
     """Re-encrypt every entry with a new key; the caller holds the vault lock.
 
-    Config entries are saved by Home Assistant with a delay, so the key that
-    encrypted the stored ciphertext is kept next to the new one until
-    ``async_maintain_keys`` retires it; a crash right after a rotation can then
-    never leave ciphertext without its key.
+    Config entries are saved by Home Assistant with a delay, so all earlier keys
+    are kept next to the new one until ``async_maintain_keys`` retires them; a
+    crash right after a rotation can then never leave ciphertext without its key.
     """
     await _async_load(hass, vault, create=False)
-    assert vault.cipher is not None  # noqa: S101
-    newest = generate_key()
-    previous = vault.keys[0]
-    keys = [newest, *vault.keys]
-    store = _store(hass)
-    await store.async_save({"keys": keys, "rotated_at": datetime.now(UTC).isoformat()})
-    vault.cipher = SecretCipher(keys)
+    keys = [generate_key(), *vault.keys]
+    cipher = SecretCipher(keys)
+    # One unreadable value aborts here, before the store records a rotation.
+    _reencrypted(hass, cipher)
+    await _store(hass).async_save(
+        {"keys": keys, "rotated_at": datetime.now(UTC).isoformat()}
+    )
+    vault.cipher = cipher
     vault.keys = keys
-    for entry in hass.config_entries.async_entries(DOMAIN):
-        updated = dict(entry.data)
-        for key in SENSITIVE_KEYS:
-            updated[key] = vault.cipher.rotate(str(entry.data.get(key, "")))
-        hass.config_entries.async_update_entry(entry, data=updated)
-    kept = [newest, previous]
-    await store.async_save({"keys": kept, "rotated_at": datetime.now(UTC).isoformat()})
-    vault.cipher = SecretCipher(kept)
-    vault.keys = kept
+    # Again, because an entry may have changed while the store was written.
+    for entry, data in _reencrypted(hass, cipher):
+        hass.config_entries.async_update_entry(entry, data=data)
 
 
 async def async_rotate_key(hass: HomeAssistant) -> None:
-    """Re-encrypt every entry with a new key; both saves keep the order of SR-004."""
+    """Re-encrypt every entry with a new key; a failure changes nothing (SR-004)."""
     vault = _vault(hass)
     async with vault.lock:
         await _async_rotate_locked(hass, vault)
@@ -201,7 +225,7 @@ async def async_rotation_due(hass: HomeAssistant) -> bool:
 
 
 async def async_maintain_keys(hass: HomeAssistant) -> None:
-    """Rotate an old key and retire the previous one, under the vault lock.
+    """Rotate an old key and retire the previous ones, under the vault lock.
 
     The check runs inside the lock, so entries that set up at the same time rotate
     once, not once each.
@@ -219,6 +243,7 @@ async def async_maintain_keys(hass: HomeAssistant) -> None:
         age = datetime.now(UTC) - rotated
         if age > ROTATION_MAX_AGE:
             await _async_rotate_locked(hass, vault)
+            audit("key_rotation", "success")
         elif age > KEY_RETIRE_AFTER and len(_valid_keys(data)) > 1:
             await _async_retire_locked(hass, vault, data)
 
@@ -231,7 +256,7 @@ async def _async_retire_locked(hass: HomeAssistant, vault: _Vault, data: Any) ->
     newest = _valid_keys(data)[0]
     cipher = SecretCipher([newest])
     try:
-        for entry in hass.config_entries.async_entries(DOMAIN):
+        for entry in _entries(hass):
             for key in SENSITIVE_KEYS:
                 cipher.decrypt(str(entry.data.get(key, "")))
     except SecretUnavailableError:
@@ -239,6 +264,7 @@ async def _async_retire_locked(hass: HomeAssistant, vault: _Vault, data: Any) ->
     await _store(hass).async_save({"keys": [newest], "rotated_at": data["rotated_at"]})
     vault.cipher = cipher
     vault.keys = [newest]
+    audit("key_retirement", "success")
 
 
 async def async_remove_key(hass: HomeAssistant) -> None:
@@ -248,3 +274,4 @@ async def async_remove_key(hass: HomeAssistant) -> None:
         vault.cipher = None
         vault.keys = []
         await _store(hass).async_remove()
+    audit("key_removal", "success")
