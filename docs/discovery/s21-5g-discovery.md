@@ -1,6 +1,6 @@
 # HiSource S21-5G — Discovery Notes (unauthenticated phase)
 
-Date: 2026-12-01. Target: 10.7.7.21. No login was performed; all probes were read-only.
+Date: 2026-12-01. Target: 192.0.2.21 (example address). No login was performed; all probes were read-only.
 
 ## Network surface
 

@@ -1296,3 +1296,44 @@ async def test_reboot_outage_keeps_the_short_interval(
     interval = coordinator.update_interval
     assert interval is not None
     assert interval < timedelta(seconds=2 * BACKOFF_BASE_SECONDS)
+
+
+@pytest.mark.security
+async def test_writes_refused_after_the_adapter_met_another_switch(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """The adapter refuses the other switch at login; writes stop as well."""
+    fake_port.async_fetch.side_effect = UnsupportedDeviceError("wrong device")
+    await coordinator.async_refresh()
+    assert not coordinator.last_update_success
+    with pytest.raises(UnsupportedDeviceError):
+        await coordinator.async_reboot()
+    fake_port.async_reboot.assert_not_awaited()
+
+
+async def test_first_write_of_a_batch_is_shown_when_the_second_fails(
+    coordinator: HiSourceCoordinator, fake_port: MagicMock
+) -> None:
+    """Two writes go out for one batch; the applied one must not be hidden."""
+    calls: list[bool] = []
+
+    async def write(_ports: object, *, enabled: bool) -> tuple[bool, ...]:
+        calls.append(enabled)
+        if len(calls) > 1:
+            raise CannotConnectError
+        return tuple(
+            enabled if port.number in _ports else port.admin_enabled  # type: ignore[operator]
+            for port in coordinator.data.ports
+        )
+
+    fake_port.async_set_ports_enabled.side_effect = write
+    results = await asyncio.gather(
+        coordinator.async_set_port_enabled(1, enabled=False),
+        coordinator.async_set_port_enabled(4, enabled=True),
+        return_exceptions=True,
+    )
+    assert any(isinstance(result, CannotConnectError) for result in results)
+    first = calls[0]
+    shown = coordinator.data.port(4 if first else 1)
+    assert shown is not None
+    assert shown.admin_enabled is first

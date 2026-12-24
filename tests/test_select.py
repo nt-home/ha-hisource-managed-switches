@@ -153,3 +153,18 @@ async def test_select_is_unknown_until_the_page_was_read(
     assert hass.states.get(MTU).state == "unknown"  # type: ignore[union-attr]
     with pytest.raises(ServiceValidationError):
         await _select(hass, "9")
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_read_only_user_learns_nothing_while_jumbo_is_off(
+    hass: HomeAssistant,
+    fake_port: MagicMock,
+    mock_entry: MockConfigEntry,
+    hass_read_only_user: object,
+) -> None:
+    """The right to change comes before any other check."""
+    system = SystemSettings(jumbo_enabled=False, jumbo_mtu_kb=None)
+    await _setup(hass, fake_port, mock_entry, system)
+    context = Context(user_id=hass_read_only_user.id)  # type: ignore[attr-defined]
+    with pytest.raises(Unauthorized):
+        await _select(hass, "9", context)

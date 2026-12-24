@@ -52,10 +52,25 @@ VLAN_MODES = {1: "port_based", 2: "vlan_802_1q", 3: "port_isolate"}
 
 _TOKEN_RE = re.compile(
     r""""(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|([{,]\s*)([A-Za-z_]\w*)\s*:|,(?=\s*[\]}])"""
-    r"""|(?<![\w.])0[xX][0-9A-Fa-f]{1,16}(?![\w.])""",
+    # The last branch consumes an escape outside a string, so that a run of escaped
+    # quotes is never rescanned to the end of the body (quadratic time).
+    r"""|(?<![\w.])0[xX][0-9A-Fa-f]{1,16}(?![\w.])|\\.""",
     re.DOTALL,
 )
 _MAC_RE = re.compile(r"^[0-9a-f]{12}$")
+# Result code and row count of a client table answer.
+_SMALL_NUMBER_RE = re.compile(r"[0-9]{1,4}")
+# Characters that start HTML or Markdown markup, and the look-alikes shown instead.
+_MARKUP = str.maketrans(
+    {
+        "<": "\u2039",
+        ">": "\u203a",
+        "[": "(",
+        "]": ")",
+        '"': "\u201d",
+        "`": "\u2019",
+    }
+)
 
 
 def is_login_stub(body: str) -> bool:
@@ -142,10 +157,21 @@ def _unwrap(value: Any) -> Any:
     return value
 
 
+def _clean(text: str) -> str:
+    """Return device text without control characters and markup.
+
+    The text reaches names, states and events, which dashboards may render. An
+    unpaired surrogate would even stop Home Assistant from saving its registries.
+    """
+    printable = "".join(ch for ch in text if ch.isprintable())
+    return printable.strip().translate(_MARKUP)
+
+
 def _text(data: dict[str, Any], key: str, *, allow_empty: bool = False) -> str:
     value = _unwrap(data.get(key))
     if not isinstance(value, str) or len(value) > MAX_TEXT_LENGTH:
         raise ParseError(key)
+    value = _clean(value)
     if not value and not allow_empty:
         raise ParseError(key)
     return value
@@ -336,7 +362,7 @@ def _optional_flag(body: str, name: str) -> bool | None:
     return _flag(value, name)
 
 
-_TIME_RE = re.compile(r"^\d{2}:\d{2}$")
+_TIME_RE = re.compile(r"[0-9]{2}:[0-9]{2}")
 
 
 def parse_loop_prevention(body: str, count: int) -> LoopPrevention:
@@ -346,7 +372,7 @@ def parse_loop_prevention(body: str, count: int) -> LoopPrevention:
     if len(enabled) != 1 or len(recovery) != 1:
         raise ParseError("loop")
     time_text = recovery[0]
-    if not isinstance(time_text, str) or not _TIME_RE.match(time_text):
+    if not isinstance(time_text, str) or not _TIME_RE.fullmatch(time_text):
         raise ParseError("recTime")
     return LoopPrevention(
         enabled=_flag(enabled[0], "lpEn"),
@@ -451,13 +477,13 @@ def parse_clients(
     """
     check_size(body)
     parts = body.strip().split(";")
-    if len(parts) < 2 or not parts[0].strip().isdecimal():  # noqa: PLR2004
+    if len(parts) < 2 or not _SMALL_NUMBER_RE.fullmatch(parts[0].strip()):  # noqa: PLR2004
         raise ParseError("clients")
     result = int(parts[0])
     if result not in CLIENT_MORE | CLIENT_DONE:
         return False, 0, []
     rows = parts[1].strip()
-    if not rows.isdecimal() or int(rows) > MAX_CLIENT_ROWS:
+    if not _SMALL_NUMBER_RE.fullmatch(rows) or int(rows) > MAX_CLIENT_ROWS:
         raise ParseError("clients")
     entries: list[ClientEntry] = []
     for raw in parts[2 : 2 + int(rows)]:

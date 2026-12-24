@@ -270,3 +270,52 @@ async def test_reboot_node_wait_reports_an_unconfirmed_reboot(
     with pytest.raises(HomeAssistantError) as err:
         await task
     assert err.value.translation_key == "reboot_not_confirmed"
+
+
+@pytest.mark.security
+@pytest.mark.usefixtures("mock_adapter")
+async def test_refused_actions_are_audited_at_the_default_log_level(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    hass_read_only_user: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Home Assistant refuses before the action runs; the record is still written."""
+    await _loaded(hass, mock_entry)
+    caplog.set_level(logging.WARNING)
+    caplog.handler.setLevel(logging.NOTSET)
+    user = hass_read_only_user.id
+    calls: dict[str, dict[str, Any]] = {
+        "refresh_now": {},
+        "rotate_secret_key": {},
+        "reboot_node": {"device_id": ["x"]},
+    }
+    for service, data in calls.items():
+        with pytest.raises(Unauthorized):
+            await hass.services.async_call(
+                DOMAIN, service, data, blocking=True, context=Context(user_id=user)
+            )
+    await hass.async_block_till_done()
+    denied = f"audit event=access outcome=denied entry=- user={user}"
+    assert caplog.text.count(denied) == 3
+
+
+@pytest.mark.usefixtures("mock_adapter")
+async def test_action_audit_names_the_user(
+    hass: HomeAssistant,
+    mock_entry: MockConfigEntry,
+    hass_admin_user: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """An allowed action is recorded with its user and is not called refused."""
+    await _loaded(hass, mock_entry)
+    user = hass_admin_user.id
+    for service in ("refresh_now", "rotate_secret_key"):
+        await hass.services.async_call(
+            DOMAIN, service, {}, blocking=True, context=Context(user_id=user)
+        )
+    await hass.async_block_till_done()
+    entry = mock_entry.entry_id
+    assert f"event=refresh outcome=requested entry={entry} user={user}" in caplog.text
+    assert f"event=key_rotation outcome=success entry=- user={user}" in caplog.text
+    assert "outcome=denied" not in caplog.text

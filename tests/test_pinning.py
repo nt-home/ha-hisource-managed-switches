@@ -419,7 +419,9 @@ async def test_reconfigure_repins_the_current_certificate(
     pin_fetch.return_value = OTHER_FP
     entry = await _entry(hass, FP)
     result = await entry.start_reconfigure_flow(hass)
-    result = await hass.config_entries.flow.async_configure(result["flow_id"], RECONF)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**RECONF, "password": PASSWORD}
+    )
     assert result["reason"] == "reconfigure_successful"
     assert entry.data["pinned_fingerprint"] == OTHER_FP
     pin_fetch.assert_awaited_once()
@@ -434,7 +436,7 @@ async def test_reconfigure_clears_the_pin(
     entry = await _entry(hass, FP)
     result = await entry.start_reconfigure_flow(hass)
     result = await hass.config_entries.flow.async_configure(
-        result["flow_id"], {**RECONF, **override}
+        result["flow_id"], {**RECONF, **override, "password": PASSWORD}
     )
     assert result["reason"] == "reconfigure_successful"
     assert entry.data["pinned_fingerprint"] is None
@@ -566,3 +568,24 @@ async def test_fetch_never_builds_a_context_on_the_event_loop() -> None:
     assert opened.await_args is not None
     context = opened.await_args.kwargs["ssl"]
     assert context.minimum_version >= ssl.TLSVersion.TLSv1_2
+
+
+@pytest.mark.security
+@pytest.mark.usefixtures("mock_adapter")
+@pytest.mark.parametrize("override", [{}, {"pin_certificate": False}])
+async def test_stored_password_never_goes_to_an_untrusted_certificate(
+    hass: HomeAssistant,
+    pin_fetch: AsyncMock,
+    fake_port: MagicMock,
+    override: dict[str, bool],
+) -> None:
+    """A new or dropped pin needs the password typed; nothing is probed before."""
+    pin_fetch.return_value = OTHER_FP
+    entry = await _entry(hass, FP)
+    result = await entry.start_reconfigure_flow(hass)
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**RECONF, **override}
+    )
+    assert result["errors"] == {"base": "password_required"}
+    fake_port.async_get_identity.assert_not_awaited()
+    assert entry.data["pinned_fingerprint"] == FP

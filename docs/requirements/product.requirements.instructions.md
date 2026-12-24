@@ -258,6 +258,12 @@ Delivers encryption of everything the user enters before it is written to the st
 - PRQ-SEC-04: Key rotation (at least every 365 days or on suspected compromise) re-encrypts every entry through an administrator-only action.
 - PRQ-SEC-05: Diagnostics redact host, MAC address, serial number, user name, password and cookie; the device registry carries no host or password, and no configuration link to the switch is set unless the user opts in.
 - PRQ-SEC-06: If the key store is missing or damaged, setup fails with a translated error and starts reauthentication; nothing is logged in plain text.
+- PRQ-SEC-07: The stored password is sent only to the address and the certificate it was entered for: Reconfigure asks for it again when the host, port or SSL setting changes, when certificate verification is dropped, and when a pin is removed or replaced.
+- PRQ-SEC-08: Every new session proves that the configured switch answers, by its MAC address, before any further request; a change never reaches another switch, and a command is sent at most once.
+- PRQ-SEC-09: Text from the switch is stripped of control characters and markup before it reaches names, states and events, and every page is parsed in time linear to its size.
+- PRQ-SEC-10: Audit records are written at the default log level, name the user, and include refused actions, failed reauthentication and failed reconfiguration.
+
+> Decision A12 (resolved 2026-12-24): A security audit of release 2.0.2 led to PRQ-SEC-07 to PRQ-SEC-10. It also records one deviation from the rule to chain every translated exception: connection errors are raised `from None`, because the library error names the address of the switch and a debug traceback would write it to the log. The error handling rule and the implementation instructions were updated to match.
 
 The password limit and plain-text transport of the switch login are device facts (E17); the vault protects data at rest in Home Assistant, not the device's own login exchange.
 

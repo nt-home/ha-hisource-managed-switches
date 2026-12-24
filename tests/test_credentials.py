@@ -7,6 +7,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from homeassistant.config_entries import SOURCE_IGNORE
 from homeassistant.core import HomeAssistant
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -166,14 +167,56 @@ async def test_rotation_with_damaged_entry_fails_safely(
     hass_storage: dict[str, Any],
     mock_entry: MockConfigEntry,
 ) -> None:
-    """An entry missing a secret aborts rotation; both keys stay in the store."""
+    """An entry missing a secret aborts rotation and changes nothing."""
     mock_entry.add_to_hass(hass)
     hass.config_entries.async_update_entry(
         mock_entry, data={k: v for k, v in mock_entry.data.items() if k != "port"}
     )
     with pytest.raises(SecretUnavailableError):
         await credentials.async_rotate_key(hass)
-    assert len(_keys(hass_storage)) == 2
+    assert len(_keys(hass_storage)) == 1
+
+
+async def test_failed_rotation_touches_no_entry_and_stays_due(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    mock_entry: MockConfigEntry,
+) -> None:
+    """One damaged entry leaves the healthy ones and the key age as they were."""
+    mock_entry.add_to_hass(hass)
+    MockConfigEntry(
+        domain=DOMAIN, unique_id="11:22:33:44:55:66", data={"host": "damaged"}
+    ).add_to_hass(hass)
+    before = dict(mock_entry.data)
+    stamp = (datetime.now(UTC) - timedelta(days=400)).isoformat()
+    hass_storage[KEY]["data"]["rotated_at"] = stamp
+    with pytest.raises(SecretUnavailableError):
+        await credentials.async_maintain_keys(hass)
+    assert dict(mock_entry.data) == before
+    assert await credentials.async_rotation_due(hass)
+
+
+async def test_quick_rotations_keep_every_key_until_retirement(
+    hass: HomeAssistant,
+    hass_storage: dict[str, Any],
+    mock_entry: MockConfigEntry,
+) -> None:
+    """Ciphertext not yet replaced on disk still opens after two rotations."""
+    mock_entry.add_to_hass(hass)
+    on_disk = str(mock_entry.data["password"])
+    await credentials.async_rotate_key(hass)
+    await credentials.async_rotate_key(hass)
+    assert SecretCipher(_keys(hass_storage)).decrypt(on_disk) == PASSWORD
+
+
+async def test_rotation_skips_an_ignored_entry(
+    hass: HomeAssistant, mock_entry: MockConfigEntry
+) -> None:
+    """An ignored entry holds no secrets and must not block a rotation."""
+    mock_entry.add_to_hass(hass)
+    MockConfigEntry(domain=DOMAIN, source=SOURCE_IGNORE, data={}).add_to_hass(hass)
+    await credentials.async_rotate_key(hass)
+    assert await credentials.async_decrypt_settings(hass, mock_entry.data) == SETTINGS
 
 
 async def test_rotation_due(hass: HomeAssistant, hass_storage: dict[str, Any]) -> None:

@@ -7,6 +7,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.3] - 2026-12-24
+
+Minimum Home Assistant version: 2026.11.0. Security fixes are provided for the latest release only. Removing the last switch deletes the stored encryption keys.
+
+### Added
+
+- Added audit records for manual refreshes, automatic key rotation, key retirement and removal, failed reauthentication and failed reconfiguration
+- Added an "Enter whole numbers only" error to the options form
+- Added regression tests for every fix below
+- Added requirements PRQ-SEC-07 to PRQ-SEC-10 and decision A12 to the product requirements
+
+### Changed
+
+- Changed Reconfigure to ask for the password when certificate verification is turned off, or when a pin is removed or replaced
+- Changed key rotation to keep all earlier keys for at least one day
+- Changed quotes, backticks, square and angle brackets in text from the switch to look-alike characters
+- Changed the documents to example addresses and to the new rules for connection errors, rotation and audit records
+- Changed the version to 2.0.3 in `manifest.json` and `pyproject.toml`
+
+### Fixed
+
+- Fixed reboot, counter reset and port commands being sent twice when the switch dropped the connection
+- Fixed a reboot being reported as sent when no connection to the switch could be made
+- Fixed a key rotation being recorded as done although a stored login could not be read, and being blocked by an ignored entry
+- Fixed the first change of a port batch staying hidden when the second one failed
+- Fixed a crash on a port or option value that is not a whole number
+- Fixed a crash on a malformed session cookie, which also left the connection open
+- Fixed a crash on very long numbers in the MAC address table
+- Fixed the wrong claim in `tools/capture_readonly.py` that the password is redacted
+
+### Security
+
+- Fixed commands reaching another switch that took over the address after a lost session; every new login now checks the MAC address first
+- Fixed the stored password being sent to a certificate that was not the pinned one during Reconfigure
+- Fixed a crafted page blocking Home Assistant for several seconds
+- Fixed control characters and markup from the switch reaching names, states and events
+- Fixed audit records being dropped at the default log level, and refused actions and user ids missing from them
+- Fixed the switch address appearing in debug tracebacks
+- Fixed the release build installing its bill of materials tool without checking hashes
+
 ## [2.0.2] - 2026-12-23
 
 Minimum Home Assistant version: 2026.11.0.
@@ -495,7 +535,8 @@ Minimum Home Assistant version: 2026.11.0.
 
 - Updated `SECURITY.md` security handling with reporting policy, fix timelines and exception register
 
-[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.2...HEAD
+[Unreleased]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.3...HEAD
+[2.0.3]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.2...v2.0.3
 [2.0.2]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/nt-home/ha-hisource-managed-switches/compare/v1.5.3...v2.0.0

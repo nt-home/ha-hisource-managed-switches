@@ -1,5 +1,5 @@
 # HiSource Managed Switches
-![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-2.0.2-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
+![Language](https://img.shields.io/badge/language-Python-blue) ![Version](https://img.shields.io/badge/version-2.0.3-informational) ![License](https://img.shields.io/badge/license-MIT-green) ![Build](https://img.shields.io/github/actions/workflow/status/nt-home/ha-hisource-managed-switches/ci.yml)
 
 Home Assistant custom integration that monitors and controls HiSource S21 managed switches through their local web interface, providing per-port enable switches, link, speed and traffic sensors, Connectivity and Availability sensors, System Information and System Config diagnostics, reboot and counter-reset buttons, a Network clients count with optional client join and leave events and presence trackers, and automation events.
 
@@ -64,7 +64,7 @@ The integration is configured through the Home Assistant user interface (config 
   - User name defaults to `admin`. User name and password are at most 16 characters.
   - Use SSL is on by default; switch it off if the switch or proxy listens on plain HTTP. Verify SSL certificate is on by default and is used only with Use SSL; turn it off only for a self-signed certificate, and while it is off without a pin a repair issue stays raised.
   - Pin the switch certificate is on by default and is used only with Use SSL on and Verify SSL certificate off: the certificate the switch presents is read once, before the password is sent, and every later connection must present the same one. Verification replaces the pin.
-- **Reconfigure** (Devices & services, the switch, Reconfigure) shows the same fields except the user name. Turn Pin the switch certificate on to pin the certificate the switch presents now, replacing the earlier pin (needed after a switch reset or certificate renewal); turn it off to remove the pin. Leave the password empty to keep the stored one; enter it again when you change the host, port or SSL setting. The switch must keep the same MAC address.
+- **Reconfigure** (Devices & services, the switch, Reconfigure) shows the same fields except the user name. Turn Pin the switch certificate on to pin the certificate the switch presents now, replacing the earlier pin (needed after a switch reset or certificate renewal); turn it off to remove the pin. Leave the password empty to keep the stored one; enter it again when you change the host, port or SSL settings, or when you remove the pin or pin another certificate. The switch must keep the same MAC address.
 - **Options** (Configure) is one page with collapsible sections, Device first. Saving reloads the switch.
   - Device, Area: the area of the switch; clear it to remove the switch from its area.
   - Refresh, Status refresh: port configuration, link status and counters, 10 to 600 seconds, default 30 (`scan_interval`).
@@ -82,7 +82,7 @@ The integration is configured through the Home Assistant user interface (config 
 - Configuration files: `custom_components/ha_hisource_managed_switches/manifest.json`, `hacs.json`, `pyproject.toml`.
 - **Supported devices.** Verified on the HiSource S21-5G (five copper ports, firmware `V2.0.1_20250416`, SoC AN8855) and on the same model behind a TLS-terminating reverse proxy. Other HiSource models with the same web interface may work but are not verified.
 - **Data updates.** The integration polls the switch locally. Each status refresh reads three pages in sequence (port configuration, link status, counters) and then scans the MAC address table (one start and normally one read); a table that cannot be read keeps the last one; identity and one System Config page are added on the slower cycle. After failed refreshes the interval backs off from 10 seconds up to 5 minutes, with jitter.
-- **Security.** Host, port, user name and password are stored encrypted (Fernet) with a key kept in a separate private store. The key rotates after 365 days or on demand with the administrator-only action `ha_hisource_managed_switches.rotate_secret_key`; the previous key is kept for one day after a rotation, then removed. Port switches and buttons need an administrator when a user triggers them. Port changes, Reboot, Purge counters, key rotation, refused changes and failed sign-ins are written to the log as `audit` lines with the user id when there is one, and never with a password, address or MAC address. Diagnostics redact host, port, user name, password, MAC address and serial number.
+- **Security.** Host, port, user name and password are stored encrypted (Fernet) with a key kept in a separate private store. The key rotates after 365 days or on demand with the administrator-only action `ha_hisource_managed_switches.rotate_secret_key`; earlier keys are kept for at least one day after a rotation, then removed. If one stored login cannot be read, the rotation changes nothing. Port switches and buttons need an administrator when a user triggers them. Port changes, Reboot, Purge counters, key rotation, manual refreshes, refused changes and actions, and failed sign-ins and reconfigurations are written to the log at the default log level as `audit` lines with the user id when there is one, and never with a password, address or MAC address. Diagnostics redact host, port, user name, password, MAC address and serial number.
 - **Known limitations.**
   - The switch serves HTTP only, so the login and the session cookie cross the network unencrypted unless a TLS proxy is in front. Place the switch on an isolated management network.
   - The switch allows only a few open sessions. The integration holds one and logs out on unload and when Home Assistant stops; close other browser sessions if setup reports no free session.
@@ -90,7 +90,7 @@ The integration is configured through the Home Assistant user interface (config 
   - The uplink port is inferred, because the switch has no uplink setting: it is the port with a link that carries the most learned MAC addresses that are not static bindings. A tie or an empty table keeps the last known port (unknown at first), and a change must hold for two refreshes.
   - The Cloud Connection page is read only and never changed.
   - Clients are the static bindings plus the MAC addresses the switch has learned, so they include other network devices (routers, access points, other switches) and carry no names or IP addresses; the events and trackers use the MAC address. Trackers follow only learned addresses (a static binding alone never makes a client home), and at most 512 trackers are registered per switch. A switch keeps an address for about five minutes after the device goes quiet, so a disconnect shows up with that delay, on top of the two refreshes a change must hold before an event fires. The first table after a start fires no events.
-  - If another switch answers at the configured address, refreshes fail with "A different switch answers at the configured address" and every change is refused until the configured switch is back.
+  - If another switch answers at the configured address, refreshes fail with "A different switch answers at the configured address" and every change is refused until the configured switch is back. Each new login checks the MAC address before anything else is sent.
   - A change that the switch accepts but does not apply is reported as a failed command, and the entity shows the value the switch still has.
   - The MAC address table is read in at most 12 answers of 16 rows, so with more than 192 rows the Network clients count, the client events, the trackers and the uplink port keep their last values.
   - Turning Client join and leave events or Track all clients off removes the client event entity, or the trackers and their devices, when the switch reloads (saving the options reloads it). A client device can also be deleted by hand on its device page. A tracked client that is away after a restart is shown as Away, not as Unavailable.
@@ -98,7 +98,7 @@ The integration is configured through the Home Assistant user interface (config 
   - Cannot connect: check host, port, SSL and that the switch answers in a browser. An `HTTP 502` from a proxy means the proxy cannot reach the switch or is missing the header mappings above.
   - Invalid authentication: re-enter the password when Home Assistant asks, or check the user name; both are at most 16 characters.
   - No free session: close other sessions on the switch and reload the integration.
-  - Certificate changed (repair issue): the switch presented another certificate than the pinned one and Home Assistant sent no password. This is expected after a certificate renewal; if you changed nothing, someone may be impersonating the switch. Run Reconfigure with Pin the switch certificate on once you have confirmed the change.
+  - Certificate changed (repair issue): the switch presented another certificate than the pinned one and Home Assistant sent no password. This is expected after a certificate renewal; if you changed nothing, someone may be impersonating the switch. Run Reconfigure with Pin the switch certificate on, and enter the password, once you have confirmed the change.
   - Certificate error: install a valid certificate, or turn off Verify SSL certificate for a self-signed one (a repair issue then stays raised).
   - Different switch at the address: the MAC address no longer matches; reconfigure the entry with the right address.
   - Stored login cannot be read: the key store is missing or damaged; remove the switch and add it again.
@@ -292,6 +292,12 @@ automation:
             {{ trigger.to_state.attributes.previous }} to port
             {{ trigger.to_state.attributes.new }}
 ```
+
+**Upgrading to 2.0.3.** Nothing to migrate. Three things look different:
+
+- Quotes, backticks, square and angle brackets in text that comes from the switch are shown as look-alike characters.
+- Reconfigure asks for the password when you remove the pin or pin another certificate.
+- `audit` lines now appear in the log at Home Assistant's default level. To hide them, set `custom_components.ha_hisource_managed_switches.audit` to `warning` under `logger`.
 
 **Upgrading to 2.0.0.** The Connection sensor is now the Connectivity binary sensor. The old entity is removed when the switch loads, together with its name, area and icon settings; its recorded history stays under the old entity ID. Update automations, scripts and dashboards that use it:
 

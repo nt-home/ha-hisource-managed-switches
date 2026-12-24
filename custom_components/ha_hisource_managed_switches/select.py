@@ -51,6 +51,7 @@ class JumboMtuSelect(HiSourceEntity, SelectEntity):
 
     async def async_select_option(self, option: str) -> None:
         """Change the size; Jumbo Frame must be on, the switch ignores it otherwise."""
+        await self.async_require_admin()
         if not self.coordinator.data.system.jumbo_enabled:
             raise ServiceValidationError(
                 translation_domain=DOMAIN, translation_key="jumbo_frame_off"

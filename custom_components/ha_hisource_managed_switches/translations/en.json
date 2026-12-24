@@ -63,7 +63,7 @@
       "invalid_host": "Enter a valid host name or IP address (not a loopback or link-local address).",
       "invalid_input": "The port must be 1 to 65535 and the user name and password 1 to 16 characters.",
       "unknown": "Unexpected error.",
-      "password_required": "Enter the password again when you change the host, port or SSL setting.",
+      "password_required": "Enter the password again when you change the host, port or SSL settings, or when the switch certificate changed.",
       "certificate_changed": "The switch presented a different certificate than the pinned one. Reconfigure the switch to pin the new certificate only if you expect the change."
     },
     "abort": {
@@ -75,6 +75,9 @@
     }
   },
   "options": {
+    "error": {
+      "invalid_input": "Enter whole numbers only."
+    },
     "step": {
       "init": {
         "title": "HiSource options",

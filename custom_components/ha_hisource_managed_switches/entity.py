@@ -12,7 +12,7 @@ from homeassistant.exceptions import (
 from homeassistant.helpers.device_registry import CONNECTION_NETWORK_MAC, DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .application.audit import audit
+from .application.audit import async_audit_refusal
 from .const import DOMAIN, MANUFACTURER
 from .coordinator import HiSourceCoordinator
 from .domain.errors import DeviceError, FeatureConflictError, ProtectedPortError
@@ -66,12 +66,8 @@ class HiSourceEntity(CoordinatorEntity[HiSourceCoordinator]):
 
     async def async_require_admin(self) -> None:
         """Allow only administrators (or internal callers) to change the switch."""
-        user_id = self._user_id
-        if user_id is None:
-            return
-        user = await self.hass.auth.async_get_user(user_id)
-        if user is None or not user.is_admin:
-            audit("access", "denied", self.coordinator.config_entry.entry_id, user_id)
+        entry_id = self.coordinator.config_entry.entry_id
+        if await async_audit_refusal(self.hass, self._user_id, entry_id):
             raise Unauthorized(context=self._context, entity_id=self.entity_id)
 
     async def async_run_command(self, command: Callable[[], Awaitable[None]]) -> None:

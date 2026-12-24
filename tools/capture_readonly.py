@@ -9,7 +9,8 @@ from the command line, and is never written to disk):
 
     HISOURCE_HOST=switch.example.org python3 tools/capture_readonly.py OUT_DIR
 
-MAC addresses, serial numbers and the password are redacted in the saved files.
+MAC addresses and serial numbers are redacted in the saved files. The login goes
+over plain HTTP, the only protocol of the switch, so use this on a trusted network.
 """
 
 from __future__ import annotations

@@ -5,7 +5,7 @@ How the Home Assistant integration talks to a HiSource managed switch that has *
 | Item             | Value                                                                                                                                                                                                                                       |
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Status           | Draft 1 (2026-12-01)                                                                                                                                                                                                                        |
-| Reference device | `10.7.7.21`, model string `S21-5G`, SoC `AN8855`, firmware `V2.0.1_20250416`, 5 copper ports, no PoE                                                                                                                                        |
+| Reference device | `192.0.2.21` (example address), model string `S21-5G`, SoC `AN8855`, firmware `V2.0.1_20250416`, 5 copper ports, no PoE                                                                                                                                        |
 | Evidence         | [`docs/discovery/s21-5g-discovery.md`](../discovery/s21-5g-discovery.md) (unauthenticated probes, read-only browser session, one reversible write test on port 4)                                                                           |
 | Consumers        | Infrastructure layer (device adapter) of the integration, per [layer architecture](../requirements/layer.architecture.requirements.instructions.md) and [technical requirements](../requirements/technical.requirements.instructions.md.md) |
 
@@ -89,9 +89,10 @@ The reference unit serves plain HTTP on port 80 only [V]. The config flow still 
 
 1. Log in lazily on the first request; keep the session across polls.
 2. On any protected request that returns the stub (or a body shorter than a sanity threshold with a redirect to `index.html`): log in once, retry once, then raise `AuthError` (credentials changed) or `ConnectionError` (device down). Never loop.
-3. **Always call `logout.cgi` on integration unload** and on config-entry removal, so the HA session does not occupy one of the limited slots [V: pages call `logout.cgi`].
-4. Session timeout shows as `spn_error5` in the UI [V]; the idle lifetime is unknown [?]. Polling at the default 30 s keeps the session active if idle timeout is the mechanism; if it is an absolute lifetime, rule 2 handles it.
-5. A user in the browser can lose their session if HA exhausts the slot limit, and vice versa. Document this in the integration README.
+3. **Check the switch on every new session.** The protected page read after a login is System Info; its MAC address must be the one the adapter already knows, otherwise the request that needed the login is not sent. Another switch may answer at the address once a session is lost.
+4. **Always call `logout.cgi` on integration unload** and on config-entry removal, so the HA session does not occupy one of the limited slots [V: pages call `logout.cgi`].
+5. Session timeout shows as `spn_error5` in the UI [V]; the idle lifetime is unknown [?]. Polling at the default 30 s keeps the session active if idle timeout is the mechanism; if it is an absolute lifetime, rule 2 handles it.
+6. A user in the browser can lose their session if HA exhausts the slot limit, and vice versa. Document this in the integration README.
 
 ---
 
@@ -289,7 +290,7 @@ Behavioural rules:
 1. **One lock per client.** Snapshot reads (3 requests: `sys_portsetting.html`, `portCur.xml`, `mibState.xml`) and writes are all serialised. Coordinator refresh and entity actions can therefore never overlap.
 2. **Every write carries `state` and `flowcontrol` explicitly** (a write without `state` enabled a disabled port, section 4.2), plus only the changed speed/duplex/ability fields. Take the current values from a fresh `all_info`, never from a stale snapshot.
 3. **Coalesce**: multiple `switch` toggles arriving together become one `port_setting.cgi` call with a combined `port_bit` mask.
-4. **No blind retry on writes.** Enable/disable is idempotent (one retry is fine); reboot and counter-clear are not retried.
+4. **No blind retry on writes.** Enable/disable is idempotent (one retry is fine); reboot and counter-clear are not retried. aiohttp itself repeats a GET when the connection drops, so every `.cgi` request passes a client middleware that refuses a second attempt; without it one reboot command arrived twice.
 5. **Self-lockout guard**: the library refuses `async_set_port_enabled` for the port that carries the management traffic if the caller marks it as protected (config option "protected ports"). Disabling the uplink from HA severs HA's own control path and can only be undone physically or from the console. Default protected set: none, but the config flow should warn and let the user pick the uplink port.
 6. **Reboot** takes the device offline for tens of seconds [?]; the coordinator must mark entities unavailable and re-login afterwards rather than treating it as an auth failure.
 7. All requests have a timeout and raise typed errors; no bare `except`.
@@ -355,7 +356,7 @@ Input validation: `port` must be an integer in `1..port_count`; masks are built 
 
 I did not log in from this session: the `admin` credentials were not supplied and typing a password into the device is something you should do yourself or authorise explicitly. All existing authenticated evidence came from a browser session you had already opened. Please provide the credentials through an environment variable for local testing (never commit them), or run the captures below yourself. Verify, in order:
 
-1. **Login response.** _Partly done:_ after a browser login `document.cookie` holds a 32-character `Cookies` value and protected fetches return data, but `fetch` cannot expose `Set-Cookie`, so the attributes and header remain unconfirmed. Capture the raw `Set-Cookie` of `POST /logon.cgi` (attributes, lifetime, 32-char format), e.g. with `curl -i -c jar.txt -d 'username=admin&password=...&logon=Login' http://10.7.7.21/logon.cgi`, then a `GET /portCur.xml -b jar.txt`.
+1. **Login response.** _Partly done:_ after a browser login `document.cookie` holds a 32-character `Cookies` value and protected fetches return data, but `fetch` cannot expose `Set-Cookie`, so the attributes and header remain unconfirmed. Capture the raw `Set-Cookie` of `POST /logon.cgi` (attributes, lifetime, 32-char format), e.g. with `curl -i -c jar.txt -d 'username=admin&password=...&logon=Login' http://192.0.2.21/logon.cgi`, then a `GET /portCur.xml -b jar.txt`.
 2. **Session limits.** Maximum concurrent sessions (provoke `login_max`), idle timeout, and whether `logout.cgi` frees the slot immediately.
 3. **Value encodings.** _Done (2026-12-01):_ delimiters and code tables (section 4.3) and the speed/duplex write encoding (section 4.2) were decoded from the page scripts. _Still open:_ run one speed/duplex change on a spare port to confirm the decoded query, tell `portCur` row 1 (link vs admin) apart using an enabled, uncabled port, and `reboot.cgi` only on a lab unit. `clear_mib_counter.cgi` is accepted (section 4.2); confirm the effect on a live port if the Clear counters button is shipped.
 4. **Parser fixtures.** _Sample captured above for `portCur.xml`, `mibState.xml` and `all_info`; still save_ raw bodies of the four read endpoints (redacted) as test fixtures.
